@@ -11,7 +11,7 @@ async fn starter_routes_return_empty_state_and_missing_jobs_return_404() {
     for (path, expected) in [
         ("/health", "ok"),
         ("/status/jobs", "{}"),
-        ("/status/workers", "[]"),
+        ("/providers/status", "[]"),
     ] {
         let response = app
             .clone()

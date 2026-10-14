@@ -3,3 +3,10 @@ pub mod job;
 pub mod modules;
 pub mod providers;
 pub mod work;
+
+#[derive(Debug)]
+pub enum ServiceError {
+    InvalidRequest(&'static str),
+    NotFound,
+    Conflict,
+}

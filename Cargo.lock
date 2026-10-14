@@ -903,6 +903,7 @@ dependencies = [
 name = "provider"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "clap",
  "protocol",
  "reqwest",

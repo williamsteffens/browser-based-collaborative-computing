@@ -1,4 +1,5 @@
 use super::{client, providers};
+use crate::services::ServiceError;
 use crate::state::AppState;
 use axum::{Router, routing::get};
 
@@ -12,4 +13,17 @@ pub fn router() -> Router<AppState> {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+pub(super) fn service_error(error: ServiceError) -> (axum::http::StatusCode, String) {
+    tracing::warn!(?error, "request rejected by broker service");
+    use axum::http::StatusCode;
+    match error {
+        ServiceError::InvalidRequest(message) => (StatusCode::BAD_REQUEST, message.into()),
+        ServiceError::NotFound => (StatusCode::NOT_FOUND, "unknown provider".into()),
+        ServiceError::Conflict => (
+            StatusCode::CONFLICT,
+            "unknown or mismatched assignment".into(),
+        ),
+    }
 }
