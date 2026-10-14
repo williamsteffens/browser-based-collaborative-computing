@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Parser};
 use std::num::NonZeroU64;
 
 #[derive(Parser)]

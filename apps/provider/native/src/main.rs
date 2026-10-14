@@ -4,7 +4,7 @@ mod cli;
 
 use clap::Parser;
 use protocol::{JobResult, WorkResult, WorkerRegistration};
-use std::{num::NonZeroU64, time::Duration};
+use std::{time::Duration};
 use cli::{Cli};
 use uuid::Uuid;
 
