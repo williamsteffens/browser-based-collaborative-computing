@@ -1,0 +1,16 @@
+use protocol::{JobStatus, WorkerInfo};
+use std::{collections::HashMap, sync::Arc};
+use tokio::sync::RwLock;
+use uuid::Uuid;
+
+/// Shared state. Controllers access it through service operations.
+#[derive(Clone, Default)]
+pub struct AppState {
+    pub(crate) inner: Arc<RwLock<BrokerState>>,
+}
+
+#[derive(Default)]
+pub(crate) struct BrokerState {
+    pub jobs: HashMap<Uuid, JobStatus>,
+    pub providers: HashMap<Uuid, WorkerInfo>,
+}

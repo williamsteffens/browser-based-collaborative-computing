@@ -5,12 +5,11 @@ edition = "2024"
 
 [dependencies]
 protocol.workspace = true
-runtime.workspace = true
 
 anyhow.workspace = true
 async-trait.workspace = true
 clap.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal"] }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
