@@ -1,14 +1,17 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Shared messages and types exchanged by clients, brokers, and providers.
+//!
+//! Types are grouped by responsibility and re-exported here for convenience.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod backend;
+pub mod job;
+pub mod wasm;
+pub mod work;
+pub mod worker;
+pub mod workload;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use backend::Backend;
+pub use job::{Job, JobRequest, JobResult, JobStatus};
+pub use wasm::{RpcCall, WasmModule};
+pub use work::{WorkResult, WorkUnit};
+pub use worker::{WorkerInfo, WorkerRegistration, WorkerStatus};
+pub use workload::Workload;
