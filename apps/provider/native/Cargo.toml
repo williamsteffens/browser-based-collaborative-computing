@@ -5,7 +5,6 @@ edition = "2024"
 
 [dependencies]
 protocol.workspace = true
-runtime.workspace = true
 
 clap.workspace = true
 tokio.workspace = true

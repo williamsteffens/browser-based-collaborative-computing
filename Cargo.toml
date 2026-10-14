@@ -7,13 +7,11 @@ members = [
 
     "crates/protocol",
     "crates/scheduler",
-    "crates/runtime",
-    "apps/provider/hello-wasm",
+    "crates/transport",
 ]
 
 [workspace.dependencies]
 protocol = {path = "crates/protocol"}
-runtime = {path = "crates/runtime"}
 
 anyhow = "1.0.104"
 async-trait = "0.1.92"
