@@ -7,15 +7,32 @@ use cli::{Cli, Command};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    match cli.command {
+    let (host, port, transport, level) = match cli.command {
         Command::Start {
             host,
-            port
-        } => {
-            server::run(
-                (host, port).into(),
-                AppState::default()
-            ).await
-        }
-    }
+            port,
+            transport,
+        } => (host, port, transport, tracing::Level::INFO),
+        Command::Debug {
+            host,
+            port,
+            transport,
+        } => (host, port, transport, tracing::Level::DEBUG),
+    };
+
+    // Keep dependency logs quiet while enabling the broker's own debug events.
+    let filter = tracing_subscriber::filter::Targets::new()
+        .with_default(tracing::Level::WARN)
+        .with_target("broker", level);
+
+    use tracing_subscriber::prelude::*;
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_target(false))
+        .init();
+
+    tracing::debug!("debug activity logging enabled");
+
+    server::run((host, port).into(), AppState::default(), transport).await
 }

@@ -1,0 +1,168 @@
+use std::time::Duration;
+
+use async_trait::async_trait;
+use protocol::{WorkResult, WorkUnit, WorkerRegistration};
+use reqwest::{Client, Response, Url};
+use uuid::Uuid;
+
+use crate::{ProviderTransport, TransportError, TransportInfo, TransportKind};
+
+/// HTTP implementation of provider operations. Applications own their poll timing.
+pub struct HttpPolling {
+    base: Url,
+    client: Client,
+}
+
+impl HttpPolling {
+    pub fn new(broker: &str) -> Result<Self, TransportError> {
+        let mut base =
+            Url::parse(broker).map_err(|error| TransportError::Configuration(error.to_string()))?;
+        
+        if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
+            return Err(TransportError::Configuration(
+                "broker URL must use http or https".into(),
+            ));
+        }
+
+        if base.query().is_some() || base.fragment().is_some() {
+            return Err(TransportError::Configuration(
+                "broker URL must not contain a query or fragment".into(),
+            ));
+        }
+
+        // Preserve an optional deployment prefix when joining API paths.
+        base.set_path(&format!("{}/", base.path().trim_end_matches('/')));
+        let client = Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(connection_error)?;
+
+        Ok(Self { base, client })
+    }
+
+    fn endpoint(&self, path: &str) -> Result<Url, TransportError> {
+        self.base
+            .join(path)
+            .map_err(|error| TransportError::Configuration(error.to_string()))
+    }
+}
+
+#[async_trait]
+impl ProviderTransport for HttpPolling {
+    async fn verify_broker(&self) -> Result<(), TransportError> {
+        let response = self
+            .client
+            .get(self.endpoint("transports")?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+
+        let response = check_response(response).await?;
+
+        let info: TransportInfo = response.json().await.map_err(protocol_error)?;
+        if !info.supported.contains(&TransportKind::HttpPolling) {
+            return Err(TransportError::Unsupported(
+                "broker does not support the selected transport: http-polling".into(),
+            ));
+        }
+
+        Ok(())
+    }
+
+    async fn register(&self, registration: &WorkerRegistration) -> Result<(), TransportError> {
+        let response = self
+            .client
+            .post(self.endpoint("providers/register")?)
+            .json(registration)
+            .send()
+            .await
+            .map_err(connection_error)?;
+        check_response(response).await?;
+
+        Ok(())
+    }
+
+    async fn claim(&self, worker_id: Uuid) -> Result<Option<WorkUnit>, TransportError> {
+        let path = format!("providers/{worker_id}/work");
+        let response = self
+            .client
+            .get(self.endpoint(&path)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+
+        check_response(response)
+            .await?
+            .json()
+            .await
+            .map_err(protocol_error)
+    }
+
+    async fn submit(&self, result: &WorkResult) -> Result<(), TransportError> {
+        let response = self
+            .client
+            .post(self.endpoint("results")?)
+            .json(result)
+            .send()
+            .await
+            .map_err(connection_error)?;
+
+        check_response(response).await?;
+        
+        Ok(())
+    }
+}
+
+async fn check_response(response: Response) -> Result<Response, TransportError> {
+    if response.status().is_success() {
+        return Ok(response);
+    }
+
+    let status = response.status().as_u16();
+
+    let details = response
+        .text()
+        .await
+        .unwrap_or_else(|error| error.to_string());
+
+    Err(TransportError::Http { status, details })
+}
+
+fn connection_error(error: reqwest::Error) -> TransportError {
+    TransportError::Connection(error.to_string())
+}
+
+fn protocol_error(error: reqwest::Error) -> TransportError {
+    TransportError::Protocol(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn joins_broker_urls_without_losing_a_deployment_prefix() {
+        for base in [
+            "http://localhost:42069/broker",
+            "http://localhost:42069/broker/",
+        ] {
+            let transport = HttpPolling::new(base).unwrap();
+            assert_eq!(
+                transport.endpoint("providers/register").unwrap().as_str(),
+                "http://localhost:42069/broker/providers/register"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_broker_urls_before_connecting() {
+        for base in [
+            "not-a-url",
+            "ftp://localhost",
+            "http://localhost?x=1",
+            "http://localhost/#x",
+        ] {
+            assert!(HttpPolling::new(base).is_err());
+        }
+    }
+}

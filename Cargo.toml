@@ -12,6 +12,7 @@ members = [
 
 [workspace.dependencies]
 protocol = {path = "crates/protocol"}
+transport = {path = "crates/transport"}
 
 anyhow = "1.0.104"
 async-trait = "0.1.92"

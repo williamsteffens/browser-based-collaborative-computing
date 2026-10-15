@@ -1,19 +1,18 @@
-mod compute;
-mod http;
 mod cli;
+mod compute;
 
 use clap::Parser;
+use cli::Cli;
 use protocol::{JobResult, WorkResult, WorkerRegistration};
-use std::{time::Duration};
-use cli::{Cli};
+use std::time::Duration;
 use uuid::Uuid;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    
-    let broker = http::BrokerClient::new(&cli.broker)?;
-    
+
+    let broker = transport::connect(cli.transport, &cli.broker)?;
+
     let registration = WorkerRegistration {
         worker_id: Uuid::new_v4(),
         hostname: std::env::var("HOSTNAME").unwrap_or_else(|_| "native".into()),
@@ -21,22 +20,32 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let delay = Duration::from_millis(cli.poll_interval_ms.get());
-    
+
     println!(
-        "provider {} connecting to {}",
-        registration.worker_id, cli.broker
+        "provider {} connecting to {} via {}",
+        registration.worker_id, cli.broker, cli.transport
     );
 
+    // Verify the selected transport and register, retrying transient connection errors.
     loop {
-        match broker.register(&registration).await {
+        let connection = async {
+            broker.verify_broker().await?;
+            broker.register(&registration).await
+        }
+        .await;
+        match connection {
             Ok(()) => break,
-            Err(error) => eprintln!("registration failed: {error}"),
+            Err(error) if error.is_retryable() => {
+                eprintln!("registration failed; retrying: {error}")
+            }
+            Err(error) => return Err(error.into()),
         }
         tokio::time::sleep(delay).await;
     }
 
     let mut pending = None;
-    
+
+    // Main work loop, polling for work and submitting results
     loop {
         if let Some(result) = &pending {
             match broker.submit(result).await {
@@ -45,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
                     pending = None;
                 }
 
-                Err(error) if error.status() == Some(reqwest::StatusCode::CONFLICT) => {
+                Err(error) if error.is_conflict() => {
                     eprintln!("assignment no longer active: {error}");
                     pending = None;
                 }
@@ -60,6 +69,7 @@ async fn main() -> anyhow::Result<()> {
                         Ok(result) => (true, result),
                         Err(error) => (false, serde_json::json!({"error": error.to_string()})),
                     };
+
                     pending = Some(WorkResult {
                         worker_id: registration.worker_id,
                         work_id: work.id,
@@ -69,12 +79,13 @@ async fn main() -> anyhow::Result<()> {
                             result,
                         },
                     });
+
                     continue;
                 }
 
                 Ok(None) => {}
-                
-                Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
+
+                Err(error) if error.is_not_found() => {
                     if let Err(error) = broker.register(&registration).await {
                         eprintln!("re-registration failed: {error}");
                     }

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 protocol.workspace = true
+transport.workspace = true
 
 anyhow.workspace = true
 async-trait.workspace = true

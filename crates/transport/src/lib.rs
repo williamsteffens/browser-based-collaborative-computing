@@ -1,14 +1,10 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Communication between compute providers and brokers.
+//!
+//! Applications depend on `ProviderTransport`; each adapter owns its wire protocol.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod connection;
+pub mod error;
+pub mod http_polling;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use connection::{ProviderTransport, TransportInfo, TransportKind, connect};
+pub use error::TransportError;

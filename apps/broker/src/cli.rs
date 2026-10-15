@@ -16,5 +16,16 @@ pub enum Command {
         host: IpAddr,
         #[arg(long, default_value_t = 42069)]
         port: u16,
+        #[arg(long, default_value = "http-polling")]
+        transport: transport::TransportKind,
+    },
+    /// Start the HTTP server with detailed activity logs.
+    Debug {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: IpAddr,
+        #[arg(long, default_value_t = 42069)]
+        port: u16,
+        #[arg(long, default_value = "http-polling")]
+        transport: transport::TransportKind,
     },
 }
