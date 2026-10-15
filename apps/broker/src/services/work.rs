@@ -10,6 +10,7 @@ pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>
         .get_mut(&worker_id)
         .ok_or(ServiceError::NotFound)?;
     provider.last_heartbeat = providers::now();
+    let supports_wasm = provider.supports_wasm;
     tracing::debug!(%worker_id, "provider requesting work");
     // Repeat polls return the same assignment; each worker holds at most one.
     if let Some(work) = inner
@@ -21,7 +22,11 @@ pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>
             "returning existing assignment");
         return Ok(Some(work.clone()));
     }
-    let Some(mut work) = inner.queue.pop_front() else {
+    let position = inner
+        .queue
+        .iter()
+        .position(|work| work.module_hash.is_none() || supports_wasm);
+    let Some(mut work) = position.and_then(|index| inner.queue.remove(index)) else {
         tracing::debug!(%worker_id, "no queued work available");
         return Ok(None);
     };
