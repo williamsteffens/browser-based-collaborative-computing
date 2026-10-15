@@ -11,6 +11,7 @@ use uuid::Uuid;
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
+    let runtime = runtime::create_runtime(cli.runtime)?;
     let broker = transport::connect(cli.transport, &cli.broker)?;
 
     let registration = WorkerRegistration {
@@ -22,8 +23,8 @@ async fn main() -> anyhow::Result<()> {
     let delay = Duration::from_millis(cli.poll_interval_ms.get());
 
     println!(
-        "provider {} connecting to {} via {}",
-        registration.worker_id, cli.broker, cli.transport
+        "provider {} connecting to {} via {} with {:?} runtime",
+        registration.worker_id, cli.broker, cli.transport, cli.runtime
     );
 
     // Verify the selected transport and register, retrying transient connection errors.
@@ -65,9 +66,9 @@ async fn main() -> anyhow::Result<()> {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
-                    let (success, result) = match compute::execute(&work) {
+                    let (success, result) = match compute::execute(runtime.as_ref(), &work).await {
                         Ok(result) => (true, result),
-                        Err(error) => (false, serde_json::json!({"error": error.to_string()})),
+                        Err(error) => (false, serde_json::json!({"error": format!("{error:#}")})),
                     };
 
                     pending = Some(WorkResult {

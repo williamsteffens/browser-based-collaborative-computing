@@ -6,6 +6,7 @@ members = [
     "apps/provider/native",
 
     "crates/protocol",
+    "crates/runtime",
     "crates/scheduler",
     "crates/transport",
 ]
@@ -13,6 +14,7 @@ members = [
 [workspace.dependencies]
 protocol = {path = "crates/protocol"}
 transport = {path = "crates/transport"}
+runtime = {path = "crates/runtime"}
 
 anyhow = "1.0.104"
 async-trait = "0.1.92"
