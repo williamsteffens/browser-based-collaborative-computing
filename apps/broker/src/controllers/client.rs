@@ -22,7 +22,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/modules/{hash}", get(download_module))
         .route("/jobs", post(submit_job))
-        .route("/status/jobs", get(list_jobs))
+        .route("/jobs/status", get(list_jobs))
         .route("/jobs/{id}", get(get_job))
 }
 

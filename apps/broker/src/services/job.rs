@@ -1,5 +1,10 @@
 use crate::state::AppState;
-use protocol::{Job, JobRequest, JobStatus, WorkUnit, Workload};
+use protocol::{
+    Job,
+    JobRequest, 
+    JobStatus,
+    WorkUnit
+};
 use std::collections::HashMap;
 use uuid::Uuid;
 
