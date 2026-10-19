@@ -82,12 +82,12 @@ cargo test -p runtime
 
 Run only the runtime benchmarks
 ```bash
-cargo bench -p runtime --bench runtime
+cargo bench -p runtime --bench bench_runtime
 ```
 
 Run a specific benchmark
 ```bash
-cargo bench -p runtime --bench runtime -- vector_add
+cargo bench -p runtime --bench bench_runtime -- vector_add
 ```
 
 After running a benchmark the HTML report can be found under ``/target/criterion/report``.
