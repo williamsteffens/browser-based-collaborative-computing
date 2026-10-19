@@ -1,0 +1,66 @@
+name: CI
+
+on:
+    pull_request:
+    push:
+        branches: [main]
+    workflow_dispatch:
+    # Releases reuse these checks against the tagged commit.
+    workflow_call:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    CARGO_TERM_COLOR: always
+    RUST_BACKTRACE: 1
+
+jobs:
+    quality:
+        name: Formatting and Clippy
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions-rust-lang/setup-rust-toolchain@v2
+              with:
+                  components: rustfmt, clippy
+            - run: cargo fmt --all -- --check
+            - run: >-
+                  cargo clippy --workspace --all-targets --locked
+                  -- -D warnings
+
+    test:
+        name: CPU tests and job smoke test
+        runs-on: ubuntu-24.04
+        timeout-minutes: 25
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions-rust-lang/setup-rust-toolchain@v2
+            # GPU execution needs the separate, manually triggered GPU runner.
+            - run: cargo test --workspace --locked -- --skip gpu_
+            - run: cargo bench --workspace --locked --no-run
+            - run: cargo build --locked -p broker -p provider
+            - run: python3 scripts/ci_smoke.py
+
+    container:
+        name: Broker container
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+            - run: docker build --tag bbcc-broker:ci .
+            - name: Check container health
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  trap 'docker logs bbcc-ci; docker rm -f bbcc-ci' EXIT
+                  docker run --detach --name bbcc-ci \
+                      --publish 127.0.0.1:42069:42069 bbcc-broker:ci
+                  curl --fail --retry 20 --retry-delay 1 \
+                      --retry-connrefused --max-time 5 \
+                      http://127.0.0.1:42069/health

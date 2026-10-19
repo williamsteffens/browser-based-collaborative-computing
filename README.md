@@ -96,6 +96,7 @@ After running a benchmark the HTML report can be found under ``/target/criterion
 
 ## Documentation
 
+- [CI and release pipeline](docs/ci-cd.md)
 - [Applications](apps/README.md)
 - [Broker](apps/broker/README.md)
 - [Provider](apps/provider/README.md)
