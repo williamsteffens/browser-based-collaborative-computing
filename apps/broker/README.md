@@ -22,8 +22,36 @@ The Broker acts as the intermediary between the Client and Provider components.
 
 ## Running the Broker
 
+Start the broker on the default address, `http://127.0.0.1:42069`:
+
 ```bash
-cargo run -p broker start <--port portnumber>
+cargo run -p broker -- start
+```
+
+| Subcommand | Description |
+|---|---|
+| `start` | Start the HTTP server. |
+| `debug` | Start the HTTP server with detailed activity logs. |
+
+Both subcommands accept these optional flags:
+
+| Flag | Default | Description |
+|---|---|---|
+| `--host <IP>` | `127.0.0.1` | IP address to bind to. |
+| `--port <PORT>` | `42069` | Port to listen on. |
+| `--transport <TRANSPORT>` | `http-polling` | Transport to use. |
+
+For example, enable detailed logs and use a custom port:
+
+```bash
+cargo run -p broker -- debug --port 8080
+```
+
+Show all commands or the options for a specific subcommand:
+
+```bash
+cargo run -p broker -- --help
+cargo run -p broker -- start --help
 ```
 
 ## API Endpoints Exposed by the Broker
