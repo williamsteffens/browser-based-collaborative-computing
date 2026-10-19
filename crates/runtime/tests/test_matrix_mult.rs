@@ -1,9 +1,8 @@
-use runtime::{ComputeRuntime, CpuRuntime, GpuRuntime};
 use protocol::Workload;
+use runtime::{ComputeRuntime, CpuRuntime, GpuRuntime};
 
 async fn test_matrix_multiply<R: ComputeRuntime>() {
-    let runtime = R::new()
-        .expect("failed to initialize runtime");
+    let runtime = R::new().expect("failed to initialize runtime");
 
     let result = runtime
         .execute(

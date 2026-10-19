@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 pub const MAX_MODULE_SIZE: usize = 16 * 1024 * 1024;
 
-pub async fn store(state: &AppState, bytes: &[u8]) -> Result<WasmModule, ServiceError> {
+pub async fn store(
+    state: &AppState,
+    bytes: &[u8],
+) -> Result<WasmModule, ServiceError> {
     if bytes.len() > MAX_MODULE_SIZE || !bytes.starts_with(b"\0asm\x01\0\0\0") {
         return Err(ServiceError::InvalidRequest(
             "expected a WASM v1 binary up to 16 MiB",

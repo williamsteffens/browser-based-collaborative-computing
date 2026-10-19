@@ -3,7 +3,10 @@ use crate::state::AppState;
 use protocol::{JobStatus, WorkResult, WorkUnit};
 use uuid::Uuid;
 
-pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>, ServiceError> {
+pub async fn claim(
+    state: &AppState,
+    worker_id: Uuid,
+) -> Result<Option<WorkUnit>, ServiceError> {
     let mut inner = state.inner.write().await;
     let provider = inner
         .providers
@@ -26,7 +29,8 @@ pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>
         .queue
         .iter()
         .position(|work| work.module_hash.is_none() || supports_wasm);
-    let Some(mut work) = position.and_then(|index| inner.queue.remove(index)) else {
+    let Some(mut work) = position.and_then(|index| inner.queue.remove(index))
+    else {
         tracing::debug!(%worker_id, "no queued work available");
         return Ok(None);
     };
@@ -39,13 +43,19 @@ pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>
     Ok(Some(work))
 }
 
-pub async fn complete(state: &AppState, result: WorkResult) -> Result<(), ServiceError> {
+pub async fn complete(
+    state: &AppState,
+    result: WorkResult,
+) -> Result<(), ServiceError> {
     let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
-    let assignment = inner.assigned.get(&job_id).ok_or(ServiceError::Conflict)?;
-    if assignment.id != result.work_id || assignment.assigned_worker != Some(result.worker_id) {
+    let assignment =
+        inner.assigned.get(&job_id).ok_or(ServiceError::Conflict)?;
+    if assignment.id != result.work_id
+        || assignment.assigned_worker != Some(result.worker_id)
+    {
         return Err(ServiceError::Conflict);
     }
     inner.assigned.remove(&job_id);

@@ -12,7 +12,10 @@ pub async fn list(state: &AppState) -> Vec<WorkerInfo> {
         .collect()
 }
 
-pub async fn register(state: &AppState, request: WorkerRegistration) -> WorkerInfo {
+pub async fn register(
+    state: &AppState,
+    request: WorkerRegistration,
+) -> WorkerInfo {
     let provider = WorkerInfo {
         worker_id: request.worker_id,
         hostname: request.hostname,

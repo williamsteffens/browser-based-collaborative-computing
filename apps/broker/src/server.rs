@@ -15,17 +15,21 @@ pub fn router(state: AppState) -> Router {
     router_for_transport(state, transport::TransportKind::HttpPolling)
 }
 
-pub fn router_for_transport(state: AppState, kind: transport::TransportKind) -> Router {
+pub fn router_for_transport(
+    state: AppState,
+    kind: transport::TransportKind,
+) -> Router {
     let web_root = std::env::var_os("BROKER_PROVIDER_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../provider/web/dist")
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../provider/web/dist")
         });
 
     let api = match kind {
         transport::TransportKind::HttpPolling => controllers::routes::router(),
     };
-    
+
     api.route(
         "/transports",
         axum::routing::get(move || async move {
@@ -69,7 +73,7 @@ pub async fn run(
         .await
         .context("broker server failed")?;
     tracing::info!("broker stopped");
-    
+
     Ok(())
 }
 

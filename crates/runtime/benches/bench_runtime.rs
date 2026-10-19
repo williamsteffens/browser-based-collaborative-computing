@@ -1,7 +1,7 @@
 use std::hint::black_box;
 
 use criterion::{
-    criterion_group, criterion_main, BenchmarkId, Criterion, Throughput,
+    BenchmarkId, Criterion, Throughput, criterion_group, criterion_main,
 };
 
 fn vector_add(a: &[f32], b: &[f32], output: &mut [f32]) {
