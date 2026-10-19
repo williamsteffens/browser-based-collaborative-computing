@@ -60,15 +60,25 @@ async fn main() -> anyhow::Result<()> {
                     pending = None;
                 }
 
-                Err(error) => eprintln!("result submission failed; retrying: {error}"),
+                Err(error) => {
+                    eprintln!("result submission failed; retrying: {error}")
+                }
             }
         } else {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
-                    let (success, result) = match compute::execute(runtime.as_ref(), &work).await {
+                    let (success, result) = match compute::execute(
+                        runtime.as_ref(),
+                        &work,
+                    )
+                    .await
+                    {
                         Ok(result) => (true, result),
-                        Err(error) => (false, serde_json::json!({"error": format!("{error:#}")})),
+                        Err(error) => (
+                            false,
+                            serde_json::json!({"error": format!("{error:#}")}),
+                        ),
                     };
 
                     pending = Some(WorkResult {

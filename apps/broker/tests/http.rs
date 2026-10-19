@@ -10,7 +10,7 @@ async fn starter_routes_return_empty_state_and_missing_jobs_return_404() {
     let app = server::router(AppState::default());
     for (path, expected) in [
         ("/health", "ok"),
-        ("/status/jobs", "{}"),
+        ("/jobs/status", "{}"),
         ("/providers/status", "[]"),
     ] {
         let response = app

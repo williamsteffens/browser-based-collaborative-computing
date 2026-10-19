@@ -6,5 +6,7 @@ pub mod connection;
 pub mod error;
 pub mod http_polling;
 
-pub use connection::{ProviderTransport, TransportInfo, TransportKind, connect};
+pub use connection::{
+    ProviderTransport, TransportInfo, TransportKind, connect,
+};
 pub use error::TransportError;
