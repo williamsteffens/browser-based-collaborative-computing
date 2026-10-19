@@ -1,5 +1,8 @@
 # BBCC Client
 
+For a Rust job that compiles to WebAssembly, see the
+[WASM add example](example-jobs/wasm-add/README.md).
+
 A browser client is served by the broker at `/client/`.
 Start the broker, then open <http://localhost:42069/client/> to submit built-in
 workloads, upload WASM modules and call their exports, and monitor jobs and workers.

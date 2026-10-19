@@ -18,6 +18,7 @@ async fn main() -> anyhow::Result<()> {
         worker_id: Uuid::new_v4(),
         hostname: std::env::var("HOSTNAME").unwrap_or_else(|_| "native".into()),
         supports_wasm: false,
+        supports_builtins: true,
     };
 
     let delay = Duration::from_millis(cli.poll_interval_ms.get());

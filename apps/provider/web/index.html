@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>BBCC browser provider</title>
+    </head>
+    <body>
+        <main>
+            <h1>Browser provider</h1>
+            <p>Contribute this tab to execute numeric WebAssembly jobs.</p>
+            <button id="start">Start</button>
+            <button id="stop" disabled>Stop after current job</button>
+            <dl>
+                <dt>Status</dt><dd id="status" role="status">Stopped</dd>
+                <dt>Provider</dt><dd id="provider">—</dd>
+                <dt>Current job</dt><dd id="job">—</dd>
+                <dt>Completed</dt><dd id="completed">0</dd>
+                <dt>Failed</dt><dd id="failed">0</dd>
+            </dl>
+            <p id="error" role="alert"></p>
+            <p>Keep this page open while contributing. Stop waits for the
+                current job and its result submission to finish.</p>
+        </main>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

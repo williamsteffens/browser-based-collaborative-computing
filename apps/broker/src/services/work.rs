@@ -14,7 +14,10 @@ pub async fn claim(
         .ok_or(ServiceError::NotFound)?;
     provider.last_heartbeat = providers::now();
     let supports_wasm = provider.supports_wasm;
+    let supports_builtins = provider.supports_builtins;
+
     tracing::debug!(%worker_id, "provider requesting work");
+
     // Repeat polls return the same assignment; each worker holds at most one.
     if let Some(work) = inner
         .assigned
@@ -25,10 +28,13 @@ pub async fn claim(
             "returning existing assignment");
         return Ok(Some(work.clone()));
     }
-    let position = inner
-        .queue
-        .iter()
-        .position(|work| work.module_hash.is_none() || supports_wasm);
+    let position = inner.queue.iter().position(|work| {
+        if work.module_hash.is_some() {
+            supports_wasm
+        } else {
+            supports_builtins
+        }
+    });
     let Some(mut work) = position.and_then(|index| inner.queue.remove(index))
     else {
         tracing::debug!(%worker_id, "no queued work available");
@@ -49,8 +55,13 @@ pub async fn complete(
 ) -> Result<(), ServiceError> {
     let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
-    tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
-        "result received");
+
+    tracing::debug!(
+        %job_id, worker_id = %result.worker_id,
+         work_id = %result.work_id,
+        "result received"
+    );
+
     let assignment =
         inner.assigned.get(&job_id).ok_or(ServiceError::Conflict)?;
     if assignment.id != result.work_id
@@ -59,17 +70,21 @@ pub async fn complete(
         return Err(ServiceError::Conflict);
     }
     inner.assigned.remove(&job_id);
+
     if result.output.success {
         tracing::info!(%job_id, worker_id = %result.worker_id, "job completed");
     } else {
         tracing::warn!(%job_id, worker_id = %result.worker_id,
             "job failed during provider execution");
     }
+
     let status = if result.output.success {
         JobStatus::Completed(result.output)
     } else {
         JobStatus::Failed(result.output)
     };
+
     inner.jobs.insert(job_id, status);
+
     Ok(())
 }

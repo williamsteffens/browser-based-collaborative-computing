@@ -20,6 +20,7 @@ pub async fn register(
         worker_id: request.worker_id,
         hostname: request.hostname,
         supports_wasm: request.supports_wasm,
+        supports_builtins: request.supports_builtins,
         status: WorkerStatus::Online,
         last_heartbeat: now(),
     };

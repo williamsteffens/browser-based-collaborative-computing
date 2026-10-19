@@ -29,13 +29,99 @@ The provider can be ran natively using the Rust implementation (mainly used for 
 cargo run -p provider
 ```
 
-### Browser-Based Web Worker
+### Browser provider
+
+Build the provider before starting the broker:
 
 ```bash
-nmp install
+cd apps/provider/web
+npm ci
+npm run build
+cd ../../..
+cargo run -p broker -- start
+```
+
+Open <http://127.0.0.1:42069/provider/> and click **Start**. The broker
+serves the page and its API from the same origin. Set `BROKER_PROVIDER_ROOT`
+to override the default `apps/provider/web/dist` asset directory.
+
+The browser registers with `supports_wasm: true` and
+`supports_builtins: false`. Native and older providers retain built-in
+workload support by default. The browser polls once per second, executes
+one assignment at a time, and retries result delivery before claiming more
+work. **Stop after current job** finishes execution and result delivery.
+Keep the page open until it reports **Stopped**; the broker does not yet
+reclaim assignments when a tab disappears. Browser background throttling
+can also delay execution and polling.
+
+Uploaded modules must be standalone WebAssembly (for Rust, use
+`wasm32-unknown-unknown`) with no host imports. Calls use `rpc.function`
+and numeric `rpc.arguments`; supported values are i32/f32/f64, with a
+single finite numeric result or no result (`null`). WASI, i64, GPU execution,
+and built-in workloads are not supported by this provider. Each call gets
+a fresh instance. Compiled modules are cached (up to 16), and a worker is
+terminated after a 30-second execution timeout.
+
+For example, compile this Rust source as `add.wasm`:
+
+```rust
+#[unsafe(no_mangle)]
+pub extern "C" fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+```
+
+```bash
+rustup target add wasm32-unknown-unknown
+rustc --edition 2024 --crate-type cdylib --target wasm32-unknown-unknown \
+    -O add.rs -o add.wasm
+curl --data-binary @add.wasm http://127.0.0.1:42069/modules
+```
+
+Use the returned `hash` to submit the call:
+
+```bash
+curl -H 'Content-Type: application/json' \
+    -d '{"module_hash":"HASH",
+         "rpc":{"function":"add","arguments":[2,3]},
+         "parameters":{}}' \
+    http://127.0.0.1:42069/jobs
+curl http://127.0.0.1:42069/jobs/JOB_ID
+```
+
+The completed job has `result: 5`.
+
+### Start N providers with Python
+
+From the repository root:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r scripts/provider-requirements.txt
+python -m playwright install chromium
+python scripts/start_providers.py 4
+```
+
+The launcher creates N independent provider tabs in one headless Chromium
+browser. Each tab has its own provider ID and execution worker. Add
+`--headed` to see the tabs or `--broker http://localhost:42069` to select
+another broker. Ctrl-C asks the providers to drain before closing them,
+with a 45-second shutdown wait per provider. If the broker is unavailable, result
+submission can outlast that wait.
+
+### Frontend development
+
+```bash
+cd apps/provider/web
+npm ci
 npm run dev
 ```
 
+Open the Vite URL with `/provider/`. Its development proxy forwards broker
+API requests to `http://127.0.0.1:42069`. Production uses the broker origin
+directly. Rebuild after frontend changes when using the broker-served page.
+<!-- 
 rustup target add wasm32-wasip1
 
 wasm32-unknown-unknown
@@ -72,4 +158,4 @@ Follow the full build-and-curl walkthroughs:
 GPU work runs in the separate WASM execution worker, preserving provider
 heartbeats. Missing GPU APIs fail the job; there is no CPU fallback or broker
 matching by GPU capability yet. Rebuild `apps/provider/web` before trying these
-examples with a broker-served provider page.
+examples with a broker-served provider page. -->
