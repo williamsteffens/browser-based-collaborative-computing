@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use crate::{ProviderTransport, TransportError, TransportInfo, TransportKind};
 
-/// HTTP implementation of provider operations. Applications own their poll timing.
+/// HTTP implementation of provider operations.
+/// Applications own their poll timing.
 pub struct HttpPolling {
     base: Url,
     client: Client,

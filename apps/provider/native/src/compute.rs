@@ -1,3 +1,5 @@
+//! Execute built-in assignments using the selected compute runtime.
+
 use anyhow::{Context, ensure};
 use protocol::WorkUnit;
 use runtime::ComputeRuntime;

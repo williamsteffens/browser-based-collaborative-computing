@@ -1,3 +1,5 @@
+//! HTTP endpoints for job submission and WASM module storage.
+
 use crate::{
     services::{job, modules},
     state::AppState,

@@ -1,3 +1,5 @@
+//! GPU workloads with buffer upload, compute dispatch, and readback.
+
 use anyhow::anyhow;
 use async_trait::async_trait;
 use serde_json::Value;
@@ -25,7 +27,7 @@ const MATRIX_MULTIPLY_SHADER: &str = include_str!(concat!(
 ));
 
 impl GpuRuntime {
-    // need anyhow::Result here because wgpu::RequestAdapterError does not translate to ComputeRuntimeError
+    /// Initialize a GPU device, preserving adapter and device error details.
     pub fn new() -> anyhow::Result<Self> {
         let instance = wgpu::Instance::default();
 
@@ -94,7 +96,6 @@ impl GpuRuntime {
 
         let buffer_size = (a.len() * std::mem::size_of::<f32>()) as u64;
 
-        // 1. Create GPU buffers
         let a_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vector-a"),
             size: buffer_size,
@@ -118,6 +119,7 @@ impl GpuRuntime {
                 mapped_at_creation: false,
             });
 
+        // Storage results need a separate CPU-mappable readback buffer.
         let staging_buffer =
             self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("vector-result-staging"),
@@ -127,14 +129,12 @@ impl GpuRuntime {
                 mapped_at_creation: false,
             });
 
-        // 2. Upload input data to GPU
         self.queue
             .write_buffer(&a_buffer, 0, bytemuck::cast_slice(&a));
 
         self.queue
             .write_buffer(&b_buffer, 0, bytemuck::cast_slice(&b));
 
-        // 3. Load shader
         let shader =
             self.device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -142,7 +142,6 @@ impl GpuRuntime {
                     source: wgpu::ShaderSource::Wgsl(VECTOR_ADD_SHADER.into()),
                 });
 
-        // 4. Describe bindings
         let bind_group_layout = self.device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("vector-add-bind-group-layout"),
@@ -187,7 +186,6 @@ impl GpuRuntime {
             },
         );
 
-        // 5. Create pipeline
         let pipeline_layout = self.device.create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("vector-add-pipeline-layout"),
@@ -208,7 +206,6 @@ impl GpuRuntime {
             },
         );
 
-        // 6. Create bind group
         let bind_group =
             self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("vector-add-bind-group"),
@@ -229,7 +226,6 @@ impl GpuRuntime {
                 ],
             });
 
-        // 7. Dispatch GPU compute
         let mut encoder = self.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("vector-add-command-encoder"),
@@ -251,7 +247,6 @@ impl GpuRuntime {
             compute_pass.dispatch_workgroups(workgroups, 1, 1);
         }
 
-        // 8. Copy GPU result into readable staging buffer
         encoder.copy_buffer_to_buffer(
             &result_buffer,
             0,
@@ -262,7 +257,6 @@ impl GpuRuntime {
 
         self.queue.submit(Some(encoder.finish()));
 
-        // 9. Wait for GPU and map result
         let slice = staging_buffer.slice(..);
 
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
@@ -271,6 +265,7 @@ impl GpuRuntime {
             sender.send(result).unwrap();
         });
 
+        // Drive the mapping callback before waiting on its channel result.
         self.device
             .poll(wgpu::PollType::Wait {
                 submission_index: None,
@@ -283,13 +278,13 @@ impl GpuRuntime {
             .map_err(|e| ComputeRuntimeError::ExecutionFailed(e.to_string()))?
             .map_err(|e| ComputeRuntimeError::ExecutionFailed(e.to_string()))?;
 
-        // 10. Read result back into CPU memory
         let data = slice
             .get_mapped_range()
             .map_err(|e| ComputeRuntimeError::ExecutionFailed(e.to_string()))?;
 
         let values: Vec<f32> = bytemuck::cast_slice(&data).to_vec();
 
+        // Release the mapped view before unmapping its backing buffer.
         drop(data);
         staging_buffer.unmap();
 
@@ -351,6 +346,7 @@ impl GpuRuntime {
                 mapped_at_creation: false,
             });
 
+        // Storage results need a separate CPU-mappable readback buffer.
         let staging_buffer =
             self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("vector-scale-result-staging"),
@@ -493,6 +489,7 @@ impl GpuRuntime {
             sender.send(result).unwrap();
         });
 
+        // Drive the mapping callback before waiting on its channel result.
         self.device
             .poll(wgpu::PollType::Wait {
                 submission_index: None,
@@ -511,6 +508,7 @@ impl GpuRuntime {
 
         let values: Vec<f32> = bytemuck::cast_slice(&data).to_vec();
 
+        // Release the mapped view before unmapping its backing buffer.
         drop(data);
         staging_buffer.unmap();
 
@@ -587,7 +585,6 @@ impl GpuRuntime {
         let result_size = (result_len * std::mem::size_of::<f32>()) as u64;
         let params_size = std::mem::size_of::<[u32; 3]>() as u64;
 
-        // 1. Create GPU buffers.
         let a_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("matrix-a"),
             size: a_size,
@@ -620,6 +617,7 @@ impl GpuRuntime {
                 mapped_at_creation: false,
             });
 
+        // Storage results need a separate CPU-mappable readback buffer.
         let staging_buffer =
             self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("matrix-result-staging"),
@@ -629,7 +627,6 @@ impl GpuRuntime {
                 mapped_at_creation: false,
             });
 
-        // 2. Upload inputs and dimensions.
         self.queue
             .write_buffer(&a_buffer, 0, bytemuck::cast_slice(&a));
         self.queue
@@ -642,7 +639,6 @@ impl GpuRuntime {
             bytemuck::cast_slice(&gpu_params),
         );
 
-        // 3. Load shader.
         let shader =
             self.device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -652,7 +648,6 @@ impl GpuRuntime {
                     ),
                 });
 
-        // 4. Define bindings.
         let bind_group_layout = self.device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("matrix-bind-group-layout"),
@@ -707,7 +702,6 @@ impl GpuRuntime {
             },
         );
 
-        // 5. Create pipeline.
         let pipeline_layout = self.device.create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("matrix-pipeline-layout"),
@@ -728,7 +722,6 @@ impl GpuRuntime {
             },
         );
 
-        // 6. Bind buffers.
         let bind_group =
             self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("matrix-bind-group"),
@@ -753,7 +746,6 @@ impl GpuRuntime {
                 ],
             });
 
-        // 7. Dispatch GPU compute.
         let mut encoder = self.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("matrix-command-encoder"),
@@ -776,7 +768,6 @@ impl GpuRuntime {
             );
         }
 
-        // 8. Copy result to readable buffer.
         encoder.copy_buffer_to_buffer(
             &result_buffer,
             0,
@@ -787,7 +778,6 @@ impl GpuRuntime {
 
         self.queue.submit(Some(encoder.finish()));
 
-        // 9. Wait for GPU and map the result.
         let slice = staging_buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
 
@@ -795,6 +785,7 @@ impl GpuRuntime {
             let _ = sender.send(result);
         });
 
+        // Drive the mapping callback before waiting on its channel result.
         self.device
             .poll(wgpu::PollType::Wait {
                 submission_index: None,
@@ -807,12 +798,12 @@ impl GpuRuntime {
             .map_err(|e| ComputeRuntimeError::ExecutionFailed(e.to_string()))?
             .map_err(|e| ComputeRuntimeError::ExecutionFailed(e.to_string()))?;
 
-        // 10. Read results.
         let data = slice
             .get_mapped_range()
             .map_err(|e| ComputeRuntimeError::ExecutionFailed(e.to_string()))?;
         let values: Vec<f32> = bytemuck::cast_slice(&data).to_vec();
 
+        // Release the mapped view before unmapping its backing buffer.
         drop(data);
         staging_buffer.unmap();
 

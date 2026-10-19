@@ -1,3 +1,5 @@
+//! HTTP endpoints for provider registration and work exchange.
+
 use crate::{
     services::{providers, work},
     state::AppState,

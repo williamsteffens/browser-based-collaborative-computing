@@ -1,3 +1,5 @@
+//! CPU and GPU implementations of built-in compute workloads.
+
 use anyhow::Context;
 use clap::ValueEnum;
 

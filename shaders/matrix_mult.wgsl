@@ -23,15 +23,17 @@ fn main(
     let row = id.y;
     let col = id.x;
 
+    // Rounded-up workgroups can extend beyond the matrix dimensions.
     if (row >= params.m || col >= params.n) {
         return;
     }
 
     var sum = 0.0;
 
+    // Inputs and output use row-major storage.
     for (var i = 0u; i < params.k; i++) {
         sum += a[row * params.k + i]
-             * b[i * params.n + col];
+            * b[i * params.n + col];
     }
 
     result[row * params.n + col] = sum;

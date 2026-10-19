@@ -51,8 +51,13 @@ async fn log_request(request: Request, next: Next) -> Response {
     tracing::debug!(%method, %path, "HTTP request received");
     let response = next.run(request).await;
 
-    tracing::debug!(%method, %path, status = response.status().as_u16(),
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0, "HTTP response sent");
+    tracing::debug!(
+        %method,
+        %path,
+        status = response.status().as_u16(),
+        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+        "HTTP response sent"
+    );
     response
 }
 
@@ -66,7 +71,11 @@ pub async fn run(
         .await
         .with_context(|| format!("failed to bind broker to {address}"))?;
 
-    tracing::info!(address = %listener.local_addr()?, transport = %kind, "broker listening");
+    tracing::info!(
+        address = %listener.local_addr()?,
+        transport = %kind,
+        "broker listening"
+    );
 
     axum::serve(listener, router_for_transport(state, kind))
         .with_graceful_shutdown(shutdown_signal())

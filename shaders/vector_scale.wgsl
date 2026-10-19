@@ -15,6 +15,7 @@ var<uniform> params: Params;
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
 
+    // The final workgroup may extend beyond the input vector.
     if (i < arrayLength(&input)) {
         output[i] = input[i] * params.scalar;
     }
