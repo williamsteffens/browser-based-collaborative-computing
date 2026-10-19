@@ -1,0 +1,51 @@
+use crate::{
+    services::{providers, work},
+    state::AppState,
+};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{get, post},
+};
+use protocol::{WorkResult, WorkUnit, WorkerInfo, WorkerRegistration};
+use uuid::Uuid;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/providers/status", get(list_providers))
+        .route("/providers/register", post(register))
+        .route("/providers/{id}/work", get(claim))
+        .route("/results", post(complete))
+}
+
+pub async fn list_providers(State(state): State<AppState>) -> Json<Vec<WorkerInfo>> {
+    Json(providers::list(&state).await)
+}
+
+async fn register(
+    State(state): State<AppState>,
+    Json(request): Json<WorkerRegistration>,
+) -> Json<WorkerInfo> {
+    Json(providers::register(&state, request).await)
+}
+
+async fn claim(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Option<WorkUnit>>, (StatusCode, String)> {
+    work::claim(&state, id)
+        .await
+        .map(Json)
+        .map_err(super::routes::service_error)
+}
+
+async fn complete(
+    State(state): State<AppState>,
+    Json(result): Json<WorkResult>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    work::complete(&state, result)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(super::routes::service_error)
+}

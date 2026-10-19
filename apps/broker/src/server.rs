@@ -1,0 +1,81 @@
+use crate::{controllers, state::AppState};
+use anyhow::Context;
+use axum::{
+    Router,
+    extract::Request,
+    middleware::{self, Next},
+    response::Response,
+};
+use std::net::SocketAddr;
+use tokio::net::TcpListener;
+
+/// Compose HTTP controllers around one shared broker state.
+/// Exposes the broker API and serves the provider web interface.
+pub fn router(state: AppState) -> Router {
+    router_for_transport(state, transport::TransportKind::HttpPolling)
+}
+
+pub fn router_for_transport(state: AppState, kind: transport::TransportKind) -> Router {
+    let web_root = std::env::var_os("BROKER_PROVIDER_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../provider/web/dist")
+        });
+
+    let api = match kind {
+        transport::TransportKind::HttpPolling => controllers::routes::router(),
+    };
+    
+    api.route(
+        "/transports",
+        axum::routing::get(move || async move {
+            axum::Json(transport::TransportInfo {
+                supported: vec![kind],
+            })
+        }),
+    )
+    .nest_service("/provider", tower_http::services::ServeDir::new(web_root))
+    .with_state(state)
+    .layer(middleware::from_fn(log_request))
+}
+
+async fn log_request(request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    let started = std::time::Instant::now();
+
+    tracing::debug!(%method, %path, "HTTP request received");
+    let response = next.run(request).await;
+
+    tracing::debug!(%method, %path, status = response.status().as_u16(),
+        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0, "HTTP response sent");
+    response
+}
+
+pub async fn run(
+    address: SocketAddr,
+    state: AppState,
+    kind: transport::TransportKind,
+) -> anyhow::Result<()> {
+    tracing::debug!(%address, "binding HTTP listener");
+    let listener = TcpListener::bind(address)
+        .await
+        .with_context(|| format!("failed to bind broker to {address}"))?;
+
+    tracing::info!(address = %listener.local_addr()?, transport = %kind, "broker listening");
+
+    axum::serve(listener, router_for_transport(state, kind))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .context("broker server failed")?;
+    tracing::info!("broker stopped");
+    
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    if let Err(error) = tokio::signal::ctrl_c().await {
+        tracing::error!(%error, "failed to listen for Ctrl-C");
+    }
+    tracing::info!("shutdown requested");
+}
