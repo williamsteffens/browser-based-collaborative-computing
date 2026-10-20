@@ -62,9 +62,9 @@ cargo run -p broker -- start --help
 | GET | `/client/` | Serves the client website for submitting and monitoring jobs. |
 | GET | `/health` | Returns `ok` to indicate the broker is reachable. |
 | GET | `/status` | Returns counts of jobs, registered workers, and queued work units. |
-| GET | `/status/jobs` | Lists job IDs and their current statuses, including completed or failed results. |
 | GET | `/status/workers` | Lists registered workers, their capabilities, status, and last heartbeat. |
 | POST | `/jobs` | Accepts JSON jobs or multipart WASM upload-and-call requests; returns the job with a generated ID. |
+| GET | `/jobs/status` | Lists job IDs and their current statuses, including completed or failed results. |
 | GET | `/jobs/{id}` | Returns a job's status and its result when available; returns HTTP 404 for an unknown job. |
 | POST | `/modules` | Uploads raw WASM bytes and returns their SHA-256 hash and size. |
 | GET | `/modules/{hash}` | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash. |

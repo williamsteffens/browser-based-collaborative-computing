@@ -60,7 +60,7 @@ field is not supported. The default request-body limit is 2 MiB, including form
 overhead. JSON submissions and separate `/modules` uploads remain available.
 
 
-On linux it is recommended although not necessary to use `jq` for pretty print, e.g. ``curl -s http://localhost:42069/status/jobs | jq .``
+On linux it is recommended although not necessary to use `jq` for pretty print, e.g. ``curl -s http://localhost:42069/jobs/status | jq .``
 
 
 <!-- 
