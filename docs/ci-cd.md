@@ -24,6 +24,27 @@ a server.
 
 ## Pull request checks
 
+For local formatting, Clippy, and workspace tests, run:
+
+```bash
+cargo ci
+```
+
+To apply formatting and automatic Clippy fixes before running those checks:
+
+```bash
+cargo ci --fix
+```
+
+Fix mode edits workspace source files, including files with uncommitted or
+staged changes. It does not stage or commit the edits. Review them with
+`git diff`. Clippy only applies supported automatic fixes; remaining warnings
+and failing tests still need manual changes. Fix mode formats again after
+Clippy, then runs the normal checks and stops at the first failure.
+
+These local commands do not run the additional smoke, benchmark, or container
+checks described below.
+
 CI runs on pull requests, pushes to `main`, and manual dispatches. Its three jobs
 run independently, so a formatting failure does not hide test results. A newer
 commit cancels the previous CI run for the same branch or pull request.
