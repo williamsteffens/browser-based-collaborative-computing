@@ -9,6 +9,8 @@
 !crates/**
 !shaders/
 !shaders/**
+!xtask/
+!xtask/**
 **/target
 **/node_modules
 **/dist

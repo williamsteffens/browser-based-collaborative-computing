@@ -43,6 +43,18 @@ Shared Rust crates provide the protocol definitions, runtime functionality, and 
 
 ## Getting Started
 
+To start a broker and CPU provider with Docker:
+
+```bash
+docker compose up --build
+```
+
+See the [Docker guide](docs/docker.md) for scaling providers, checking a full job,
+and optional GPU setup. 
+
+To build and run directly with Rust, use the commands
+below.
+
 Check and build the workspace:
 
 ```bash
@@ -96,6 +108,7 @@ After running a benchmark the HTML report can be found under ``/target/criterion
 
 ## Documentation
 
+- [Docker setup](docs/docker.md)
 - [CI and release pipeline](docs/ci-cd.md)
 - [Applications](apps/README.md)
 - [Broker](apps/broker/README.md)

@@ -1,5 +1,6 @@
-"""Verify a real broker/provider round trip using built workspace binaries."""
+"""Verify a broker/provider round trip with binaries or a running stack."""
 
+import argparse
 import json
 import socket
 import subprocess
@@ -39,7 +40,45 @@ def wait_until(probe, processes, timeout=30):
     raise TimeoutError("broker/provider smoke test timed out")
 
 
+def verify_job(base, processes):
+    """Check health, submit vector addition, and verify the provider result."""
+    def healthy():
+        with urllib.request.urlopen(base + "/health", timeout=2) as response:
+            return response.read() == b"ok"
+
+    wait_until(healthy, processes)
+    job = request_json(base, "/jobs", {
+        "workload": "vector_add",
+        "parameters": {"a": [1, -2, 0.5], "b": [4, 2, 1.25]},
+    })
+
+    def completed():
+        status = request_json(base, f"/jobs/{job['id']}")
+        if isinstance(status, dict):
+            if "Failed" in status:
+                raise RuntimeError(f"job failed: {status}")
+            return status.get("Completed")
+        return None
+
+    output = wait_until(completed, processes)
+    if not output["success"] or output["result"] != {
+        "values": [5.0, 0.0, 1.75],
+    }:
+        raise RuntimeError(f"unexpected result: {output}")
+    print("Broker/provider smoke test passed")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--broker-url",
+        help="Test an existing broker/provider stack instead of starting one",
+    )
+    args = parser.parse_args()
+    if args.broker_url:
+        verify_job(args.broker_url.rstrip("/"), [])
+        return
+
     root = Path(__file__).resolve().parents[1]
     processes = []
     # Let the OS select a free local port rather than require the default port.
@@ -83,25 +122,7 @@ def main():
                 stderr=logs,
                 cwd=root,
             ))
-            job = request_json(base, "/jobs", {
-                "workload": "vector_add",
-                "parameters": {"a": [1, -2, 0.5], "b": [4, 2, 1.25]},
-            })
-
-            def completed():
-                status = request_json(base, f"/jobs/{job['id']}")
-                if isinstance(status, dict):
-                    if "Failed" in status:
-                        raise RuntimeError(f"job failed: {status}")
-                    return status.get("Completed")
-                return None
-
-            output = wait_until(completed, processes)
-            if not output["success"] or output["result"] != {
-                "values": [5.0, 0.0, 1.75],
-            }:
-                raise RuntimeError(f"unexpected result: {output}")
-            print("Broker/provider smoke test passed")
+            verify_job(base, processes)
         finally:
             # Reap children even when readiness, execution, or assertions fail.
             for process in processes:

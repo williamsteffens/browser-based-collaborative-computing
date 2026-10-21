@@ -1,0 +1,14 @@
+# Native Linux with a Mesa-supported Vulkan GPU. See docs/docker.md.
+services:
+    provider:
+        build:
+            target: provider-gpu
+        command:
+            - --broker
+            - http://broker:42069
+            - --runtime
+            - gpu
+        devices:
+            - "${GPU_RENDER_DEVICE:-/dev/dri/renderD128}:/dev/dri/renderD128"
+        group_add:
+            - "${GPU_RENDER_GID:?Set GPU_RENDER_GID to the render device GID}"

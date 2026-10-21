@@ -50,17 +50,16 @@ jobs:
     container:
         name: Broker container
         runs-on: ubuntu-24.04
-        timeout-minutes: 20
+        timeout-minutes: 30
         steps:
             - uses: actions/checkout@v6
             - run: docker build --tag bbcc-broker:ci .
-            - name: Check container health
+            - name: Check broker and provider containers
               shell: bash
               run: |
                   set -euo pipefail
-                  trap 'docker logs bbcc-ci; docker rm -f bbcc-ci' EXIT
-                  docker run --detach --name bbcc-ci \
-                      --publish 127.0.0.1:42069:42069 bbcc-broker:ci
-                  curl --fail --retry 20 --retry-delay 1 \
-                      --retry-connrefused --max-time 5 \
-                      http://127.0.0.1:42069/health
+                  trap 'docker compose logs; docker compose down' EXIT
+                  docker compose config --quiet
+                  docker compose up --build --detach --wait --wait-timeout 90
+                  python3 scripts/ci_smoke.py \
+                      --broker-url http://127.0.0.1:42069

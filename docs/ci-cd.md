@@ -1,8 +1,9 @@
 # CI and release pipeline
 
 Pull requests run formatting, linting, tests, a real broker/provider round trip,
-and a broker container health check. Version tags repeat these checks before
-publishing Linux binaries and a broker image. Publishing does not deploy a server.
+and a containerized broker/provider round trip. Version tags repeat these checks
+before publishing Linux binaries and a broker image. Publishing does not deploy
+a server.
 
 ## Files and responsibilities
 
@@ -12,7 +13,9 @@ publishing Linux binaries and a broker image. Publishing does not deploy a serve
 | `.github/workflows/release.yml` | Check a tag, then publish binaries and GHCR. |
 | `.github/workflows/gpu.yml` | Manually run workloads on a native GPU runner. |
 | `scripts/ci_smoke.py` | Verify a real HTTP job from submission to result. |
-| `Dockerfile` | Compile the broker and package a small runtime image. |
+| `Dockerfile` | Build separate broker, provider, and optional GPU images. |
+| `compose.yaml` | Start the broker and CPU providers together. |
+| `compose.gpu.yaml` | Optional native Linux Mesa/Vulkan provider override. |
 | `.dockerignore` | Restrict the Docker build context to workspace inputs. |
 | `rust-toolchain.toml` | Pin Rust and install Clippy and rustfmt. |
 | `rustfmt.toml` | Use four spaces and an 80-column formatting target. |
@@ -54,9 +57,12 @@ submits vector addition through the HTTP API, waits for completion, and verifies
 the numeric result. It has bounded waits, prints process logs, and terminates
 both processes on success or failure. It uses only Python's standard library.
 
-**Broker container** builds the Dockerfile, starts the image, and polls `/health`.
-It fails if the packaged server cannot start or respond, and always attempts to
-print logs and remove the container. This job does not publish an image.
+**Broker container** checks the default broker image build, then builds and
+starts the CPU Compose stack. It waits for broker health and submits a real job
+using `scripts/ci_smoke.py --broker-url http://127.0.0.1:42069`. This checks
+provider registration and computation as well as broker startup. It always
+attempts to print logs and remove the stack. This job does not publish images.
+Its existing check name is preserved for branch protection rules.
 
 The Rust setup action caches Cargo dependencies and build output. `--locked`
 prevents builds from silently changing dependency versions in `Cargo.lock`.
@@ -108,6 +114,9 @@ no mutable `latest` tag. Use a new version tag for each release; attempting to
 recreate an existing GitHub Release will fail.
 
 ## Running the container
+
+For a broker plus CPU providers, scaling, and optional Linux GPU support, see
+the [Docker guide](docker.md).
 
 Build and run locally:
 
