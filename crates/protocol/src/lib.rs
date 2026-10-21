@@ -13,5 +13,5 @@ pub use backend::Backend;
 pub use job::{Job, JobRequest, JobResult, JobStatus};
 pub use wasm::{RpcCall, WasmModule};
 pub use work::{WorkResult, WorkUnit};
-pub use worker::{WorkerInfo, WorkerRegistration, WorkerStatus};
+pub use worker::{Capabilities, WorkerInfo, WorkerRegistration, WorkerStatus};
 pub use workload::Workload;

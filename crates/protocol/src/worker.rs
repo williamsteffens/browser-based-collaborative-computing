@@ -3,20 +3,34 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::WorkUnit;
+
+#[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct Capabilities {
+    #[serde(default)]
+    pub supports_wasm: bool,
+}
+
+impl Capabilities {
+    pub fn can_run(&self, work: &WorkUnit) -> bool {
+        work.module_hash.is_none() || self.supports_wasm
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WorkerRegistration {
     pub worker_id: Uuid,
     pub hostname: String,
-    #[serde(default)]
-    pub supports_wasm: bool,
+    #[serde(flatten)]
+    pub capabilities: Capabilities,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkerInfo {
     pub worker_id: Uuid,
     pub hostname: String,
-    #[serde(default)]
-    pub supports_wasm: bool,
+    #[serde(flatten)]
+    pub capabilities: Capabilities,
     pub status: WorkerStatus,
     pub last_heartbeat: u64,
 }
@@ -25,4 +39,34 @@ pub struct WorkerInfo {
 pub enum WorkerStatus {
     Online,
     Offline,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capabilities_keep_the_existing_registration_json_shape() {
+        let registration: WorkerRegistration = serde_json::from_value(serde_json::json!({
+            "worker_id": Uuid::new_v4(),
+            "hostname": "provider",
+            "supports_wasm": true
+        }))
+        .unwrap();
+        assert!(registration.capabilities.supports_wasm);
+        assert_eq!(
+            serde_json::to_value(registration).unwrap()["supports_wasm"],
+            true
+        );
+    }
+
+    #[test]
+    fn missing_capabilities_default_to_no_wasm_support() {
+        let registration: WorkerRegistration = serde_json::from_value(serde_json::json!({
+            "worker_id": Uuid::new_v4(),
+            "hostname": "provider"
+        }))
+        .unwrap();
+        assert!(!registration.capabilities.supports_wasm);
+    }
 }

@@ -1,8 +1,6 @@
-use protocol::{JobStatus, WorkUnit, WorkerInfo};
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::Arc,
-};
+use protocol::{JobStatus, WorkerInfo};
+use scheduler::Scheduler;
+use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
@@ -16,7 +14,6 @@ pub struct AppState {
 pub(crate) struct BrokerState {
     pub modules: HashMap<String, Arc<[u8]>>,
     pub jobs: HashMap<Uuid, JobStatus>,
-    pub queue: VecDeque<WorkUnit>,
-    pub assigned: HashMap<Uuid, WorkUnit>,
+    pub scheduler: Scheduler,
     pub providers: HashMap<Uuid, WorkerInfo>,
 }

@@ -1,10 +1,5 @@
 use crate::state::AppState;
-use protocol::{
-    Job,
-    JobRequest, 
-    JobStatus,
-    WorkUnit
-};
+use protocol::{Job, JobRequest, JobStatus, WorkUnit};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -51,9 +46,9 @@ pub async fn submit(state: &AppState, request: JobRequest) -> Result<Job, Servic
     };
 
     inner.jobs.insert(job.id, JobStatus::Queued);
-    inner.queue.push_back(work);
+    inner.scheduler.submit(work);
     tracing::info!(job_id = %job.id, workload = ?job.workload, module_hash = ?job.module_hash,
-        queued = inner.queue.len(), "job queued");
+        "job queued");
     Ok(job)
 }
 

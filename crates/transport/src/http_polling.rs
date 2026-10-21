@@ -17,7 +17,7 @@ impl HttpPolling {
     pub fn new(broker: &str) -> Result<Self, TransportError> {
         let mut base =
             Url::parse(broker).map_err(|error| TransportError::Configuration(error.to_string()))?;
-        
+
         if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
             return Err(TransportError::Configuration(
                 "broker URL must use http or https".into(),
@@ -82,6 +82,19 @@ impl ProviderTransport for HttpPolling {
         Ok(())
     }
 
+    async fn heartbeat(&self, worker_id: Uuid) -> Result<(), TransportError> {
+        let path = format!("providers/{worker_id}/heartbeat");
+        let response = self
+            .client
+            .post(self.endpoint(&path)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+        check_response(response).await?;
+
+        Ok(())
+    }
+
     async fn claim(&self, worker_id: Uuid) -> Result<Option<WorkUnit>, TransportError> {
         let path = format!("providers/{worker_id}/work");
         let response = self
@@ -108,7 +121,7 @@ impl ProviderTransport for HttpPolling {
             .map_err(connection_error)?;
 
         check_response(response).await?;
-        
+
         Ok(())
     }
 }
