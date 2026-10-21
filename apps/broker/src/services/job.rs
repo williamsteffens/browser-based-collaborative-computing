@@ -1,10 +1,6 @@
 use crate::state::AppState;
-use protocol::{
-    Job,
-    JobRequest, 
-    JobStatus,
-    WorkUnit
-};
+use protocol::{BytecodeParameters, Job, JobRequest, JobStatus, WorkUnit, Workload};
+use serde::Deserialize;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -16,7 +12,7 @@ pub async fn get(state: &AppState, id: Uuid) -> Option<JobStatus> {
     state.inner.read().await.jobs.get(&id).cloned()
 }
 
-use super::ServiceError;
+use super::{ServiceError, modules};
 
 pub async fn submit(state: &AppState, request: JobRequest) -> Result<Job, ServiceError> {
     validate_submission(&request)?;
@@ -60,6 +56,7 @@ pub async fn submit(state: &AppState, request: JobRequest) -> Result<Job, Servic
 /// A job is either a built-in workload or a module invocation, never both.
 fn validate_submission(request: &JobRequest) -> Result<(), ServiceError> {
     match (&request.workload, &request.module_hash, &request.rpc) {
+        (Some(Workload::Bytecode), None, None) => validate_bytecode(&request.parameters),
         (Some(_), None, None) => Ok(()),
         (None, Some(hash), Some(rpc)) => {
             if hash.trim().is_empty() {
@@ -78,4 +75,18 @@ fn validate_submission(request: &JobRequest) -> Result<(), ServiceError> {
             "specify either workload, or module_hash and rpc; do not mix them",
         )),
     }
+}
+
+fn validate_bytecode(parameters: &serde_json::Value) -> Result<(), ServiceError> {
+    let parameters = BytecodeParameters::deserialize(parameters).map_err(|_| {
+        ServiceError::InvalidRequest(
+            "bytecode parameters require a base64 module and an optional base64 payload",
+        )
+    })?;
+    if !modules::is_wasm_binary(&parameters.module) {
+        return Err(ServiceError::InvalidRequest(
+            "bytecode module must be a WASM v1 binary",
+        ));
+    }
+    Ok(())
 }

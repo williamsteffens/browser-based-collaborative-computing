@@ -1,6 +1,8 @@
+mod bytecode;
 mod cli;
 mod compute;
 
+use bytecode::BytecodeExecutor;
 use clap::Parser;
 use cli::Cli;
 use protocol::{JobResult, WorkResult, WorkerRegistration};
@@ -12,6 +14,7 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     let runtime = runtime::create_runtime(cli.runtime)?;
+    let mut bytecode = BytecodeExecutor::new(Duration::from_millis(cli.bytecode_timeout_ms.get()))?;
     let broker = transport::connect(cli.transport, &cli.broker)?;
 
     let registration = WorkerRegistration {
@@ -66,10 +69,13 @@ async fn main() -> anyhow::Result<()> {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
-                    let (success, result) = match compute::execute(runtime.as_ref(), &work).await {
-                        Ok(result) => (true, result),
-                        Err(error) => (false, serde_json::json!({"error": format!("{error:#}")})),
-                    };
+                    let (success, result) =
+                        match compute::execute(runtime.as_ref(), &mut bytecode, &work).await {
+                            Ok(result) => (true, result),
+                            Err(error) => {
+                                (false, serde_json::json!({"error": format!("{error:#}")}))
+                            }
+                        };
 
                     pending = Some(WorkResult {
                         worker_id: registration.worker_id,

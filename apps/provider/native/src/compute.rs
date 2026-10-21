@@ -1,16 +1,29 @@
 use anyhow::{Context, ensure};
-use protocol::WorkUnit;
+use protocol::{BytecodeOutput, BytecodeParameters, WorkUnit, Workload};
 use runtime::ComputeRuntime;
+use serde::Deserialize;
 use serde_json::Value;
 
-pub async fn execute(runtime: &dyn ComputeRuntime, work: &WorkUnit) -> anyhow::Result<Value> {
+use crate::bytecode::BytecodeExecutor;
+
+pub async fn execute(
+    runtime: &dyn ComputeRuntime,
+    bytecode: &mut BytecodeExecutor,
+    work: &WorkUnit,
+) -> anyhow::Result<Value> {
     ensure!(
         work.module_hash.is_none() && work.rpc.is_none(),
-        "WASM execution is not supported by the native provider"
+        "WASM RPC calls are not supported by the native provider; use the bytecode workload"
     );
     let workload = work
         .workload
         .context("assignment is missing a built-in workload")?;
+    if let Workload::Bytecode = workload {
+        let parameters = BytecodeParameters::deserialize(&work.parameters)
+            .context("invalid bytecode parameters")?;
+        let output = bytecode.execute(&parameters.module, parameters.payload)?;
+        return Ok(serde_json::to_value(BytecodeOutput { output })?);
+    }
     runtime
         .execute(workload, work.parameters.clone())
         .await
@@ -23,7 +36,12 @@ mod tests {
     use protocol::Workload;
     use runtime::{RuntimeKind, create_runtime};
     use serde_json::json;
+    use std::time::Duration;
     use uuid::Uuid;
+
+    fn bytecode() -> BytecodeExecutor {
+        BytecodeExecutor::new(Duration::from_secs(1)).unwrap()
+    }
 
     fn assignment(parameters: Value) -> WorkUnit {
         WorkUnit {
@@ -44,7 +62,9 @@ mod tests {
         let runtime = create_runtime(RuntimeKind::Cpu).unwrap();
         let work = assignment(json!({"a": [1, -2, 0.5], "b": [4, 2, 1.25]}));
         assert_eq!(
-            execute(runtime.as_ref(), &work).await.unwrap(),
+            execute(runtime.as_ref(), &mut bytecode(), &work)
+                .await
+                .unwrap(),
             json!({"values": [5.0, 0.0, 1.75]})
         );
     }
@@ -53,7 +73,9 @@ mod tests {
     async fn runtime_errors_are_returned_for_invalid_parameters() {
         let runtime = create_runtime(RuntimeKind::Cpu).unwrap();
         let work = assignment(json!({"a": [1], "b": []}));
-        let error = execute(runtime.as_ref(), &work).await.unwrap_err();
+        let error = execute(runtime.as_ref(), &mut bytecode(), &work)
+            .await
+            .unwrap_err();
         assert!(format!("{error:#}").contains("equal length"));
     }
 
@@ -63,7 +85,7 @@ mod tests {
         let mut work = assignment(json!({}));
         work.workload = None;
         assert!(
-            execute(runtime.as_ref(), &work)
+            execute(runtime.as_ref(), &mut bytecode(), &work)
                 .await
                 .unwrap_err()
                 .to_string()
@@ -71,7 +93,7 @@ mod tests {
         );
         work.module_hash = Some("wasm-hash".into());
         assert!(
-            execute(runtime.as_ref(), &work)
+            execute(runtime.as_ref(), &mut bytecode(), &work)
                 .await
                 .unwrap_err()
                 .to_string()

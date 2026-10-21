@@ -11,4 +11,5 @@ pub enum Workload {
     MatrixMultiply,
     Mandelbrot,
     MonteCarlo,
+    Bytecode,
 }
