@@ -8,7 +8,7 @@ From the repository root, install the WASM target and build the example:
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cd apps/client/example-jobs/wasm-add
+cd example-jobs/add/rust
 cargo build --target wasm32-unknown-unknown --release --locked
 ```
 
@@ -25,7 +25,7 @@ From the example directory, upload the module:
 ```bash
 curl --fail-with-body http://127.0.0.1:42069/modules \
     -H 'Content-Type: application/wasm' \
-    --data-binary @target/wasm32-unknown-unknown/release/wasm_add.wasm
+    --data-binary @target/wasm32-unknown-unknown/release/add.wasm
 ```
 
 Replace `HASH` below with the returned `hash`, then submit the job:
