@@ -1,5 +1,6 @@
 mod cli;
 mod compute;
+mod wasm_engine;
 
 use clap::Parser;
 use cli::Cli;
@@ -12,12 +13,15 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     let runtime = runtime::create_runtime(cli.runtime)?;
+    let mut wasm_engine = wasm_engine::WasmEngine::new(Duration::from_millis(
+        cli.wasm_timeout_ms.get(),
+    ))?;
     let broker = transport::connect(cli.transport, &cli.broker)?;
 
     let registration = WorkerRegistration {
         worker_id: Uuid::new_v4(),
         hostname: std::env::var("HOSTNAME").unwrap_or_else(|_| "native".into()),
-        supports_wasm: false,
+        supports_wasm: true,
         supports_builtins: true,
     };
 
@@ -71,6 +75,8 @@ async fn main() -> anyhow::Result<()> {
                     println!("executing job {}", work.job_id);
                     let (success, result) = match compute::execute(
                         runtime.as_ref(),
+                        broker.as_ref(),
+                        &mut wasm_engine,
                         &work,
                     )
                     .await

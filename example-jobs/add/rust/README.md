@@ -34,9 +34,8 @@ Replace `HASH` below with the returned `hash`, then submit the job:
 curl --fail-with-body http://127.0.0.1:42069/jobs \
     -H 'Content-Type: application/json' \
     -d '{
-        "module_hash": "HASH",
-        "rpc": {"function": "add", "arguments": [10, 23]},
-        "parameters": {}
+        "module_hash": "f6b4883859a54041c2f262d8c5d070e80a15d32d67b4b545477b6893d5725298",
+        "rpc": {"function": "add", "arguments": [10, 23]}
     }'
 ```
 

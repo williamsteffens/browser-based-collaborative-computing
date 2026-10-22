@@ -11,7 +11,7 @@ pub async fn get(state: &AppState, id: Uuid) -> Option<JobStatus> {
     state.inner.read().await.jobs.get(&id).cloned()
 }
 
-use super::ServiceError;
+use super::{ServiceError};
 
 pub async fn submit(
     state: &AppState,
