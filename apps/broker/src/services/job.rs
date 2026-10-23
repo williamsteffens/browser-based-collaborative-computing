@@ -1,10 +1,5 @@
 use crate::state::AppState;
-use protocol::{
-    Job,
-    JobRequest, 
-    JobStatus,
-    WorkUnit
-};
+use protocol::{Job, JobRequest, JobStatus, WorkUnit};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -18,16 +13,19 @@ pub async fn get(state: &AppState, id: Uuid) -> Option<JobStatus> {
 
 use super::ServiceError;
 
-pub async fn submit(state: &AppState, request: JobRequest) -> Result<Job, ServiceError> {
+pub async fn submit(
+    state: &AppState,
+    request: JobRequest,
+) -> Result<Job, ServiceError> {
     validate_submission(&request)?;
 
     let mut inner = state.inner.write().await;
-    if let Some(hash) = &request.module_hash {
-        if !inner.modules.contains_key(hash) {
-            return Err(ServiceError::InvalidRequest(
-                "upload the referenced WASM module first",
-            ));
-        }
+    if let Some(hash) = &request.module_hash
+        && !inner.modules.contains_key(hash)
+    {
+        return Err(ServiceError::InvalidRequest(
+            "upload the referenced WASM module first",
+        ));
     }
 
     let job = Job {

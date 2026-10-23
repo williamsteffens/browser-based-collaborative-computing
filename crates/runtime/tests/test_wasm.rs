@@ -1,7 +1,7 @@
 use wasm_bindgen_test::*;
 
-use runtime::{ComputeRuntime, CpuRuntime};
 use protocol::Workload;
+use runtime::{ComputeRuntime, CpuRuntime};
 
 wasm_bindgen_test_configure!(run_in_browser);
 

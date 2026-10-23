@@ -15,10 +15,13 @@ pub struct HttpPolling {
 
 impl HttpPolling {
     pub fn new(broker: &str) -> Result<Self, TransportError> {
-        let mut base =
-            Url::parse(broker).map_err(|error| TransportError::Configuration(error.to_string()))?;
-        
-        if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
+        let mut base = Url::parse(broker).map_err(|error| {
+            TransportError::Configuration(error.to_string())
+        })?;
+
+        if !matches!(base.scheme(), "http" | "https")
+            || base.host_str().is_none()
+        {
             return Err(TransportError::Configuration(
                 "broker URL must use http or https".into(),
             ));
@@ -59,17 +62,22 @@ impl ProviderTransport for HttpPolling {
 
         let response = check_response(response).await?;
 
-        let info: TransportInfo = response.json().await.map_err(protocol_error)?;
+        let info: TransportInfo =
+            response.json().await.map_err(protocol_error)?;
         if !info.supported.contains(&TransportKind::HttpPolling) {
             return Err(TransportError::Unsupported(
-                "broker does not support the selected transport: http-polling".into(),
+                "broker does not support the selected transport: http-polling"
+                    .into(),
             ));
         }
 
         Ok(())
     }
 
-    async fn register(&self, registration: &WorkerRegistration) -> Result<(), TransportError> {
+    async fn register(
+        &self,
+        registration: &WorkerRegistration,
+    ) -> Result<(), TransportError> {
         let response = self
             .client
             .post(self.endpoint("providers/register")?)
@@ -82,7 +90,10 @@ impl ProviderTransport for HttpPolling {
         Ok(())
     }
 
-    async fn claim(&self, worker_id: Uuid) -> Result<Option<WorkUnit>, TransportError> {
+    async fn claim(
+        &self,
+        worker_id: Uuid,
+    ) -> Result<Option<WorkUnit>, TransportError> {
         let path = format!("providers/{worker_id}/work");
         let response = self
             .client
@@ -108,12 +119,14 @@ impl ProviderTransport for HttpPolling {
             .map_err(connection_error)?;
 
         check_response(response).await?;
-        
+
         Ok(())
     }
 }
 
-async fn check_response(response: Response) -> Result<Response, TransportError> {
+async fn check_response(
+    response: Response,
+) -> Result<Response, TransportError> {
     if response.status().is_success() {
         return Ok(response);
     }
