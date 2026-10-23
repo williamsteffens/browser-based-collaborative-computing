@@ -1,3 +1,5 @@
+//! Job validation and atomic creation of queued work.
+
 use crate::state::AppState;
 use protocol::{Job, JobRequest, JobStatus, WorkUnit};
 use std::collections::HashMap;
@@ -19,6 +21,7 @@ pub async fn submit(
 ) -> Result<Job, ServiceError> {
     validate_submission(&request)?;
 
+    // Validate module availability and enqueue under the same lock.
     let mut inner = state.inner.write().await;
     if let Some(hash) = &request.module_hash
         && !inner.modules.contains_key(hash)
@@ -50,8 +53,13 @@ pub async fn submit(
 
     inner.jobs.insert(job.id, JobStatus::Queued);
     inner.queue.push_back(work);
-    tracing::info!(job_id = %job.id, workload = ?job.workload, module_hash = ?job.module_hash,
-        queued = inner.queue.len(), "job queued");
+    tracing::info!(
+        job_id = %job.id,
+        workload = ?job.workload,
+        module_hash = ?job.module_hash,
+        queued = inner.queue.len(),
+        "job queued"
+    );
     Ok(job)
 }
 

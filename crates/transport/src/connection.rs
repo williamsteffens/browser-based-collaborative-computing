@@ -29,7 +29,11 @@ impl FromStr for TransportKind {
         match value {
             "http-polling" => Ok(Self::HttpPolling),
             _ => Err(TransportError::Unsupported(format!(
-                "transport '{value}' is not implemented; available: http-polling"
+                concat!(
+                    "transport '{}' is not implemented; ",
+                    "available: http-polling"
+                ),
+                value
             ))),
         }
     }
@@ -48,6 +52,7 @@ pub trait ProviderTransport: Send + Sync {
         &self,
         registration: &WorkerRegistration,
     ) -> Result<(), TransportError>;
+    /// Repeated polls may return the same active assignment.
     async fn claim(
         &self,
         worker_id: Uuid,

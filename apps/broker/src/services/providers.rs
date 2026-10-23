@@ -1,3 +1,5 @@
+//! Provider registration and heartbeat timestamps.
+
 use crate::state::AppState;
 use protocol::{WorkerInfo, WorkerRegistration, WorkerStatus};
 
@@ -29,8 +31,12 @@ pub async fn register(
         .await
         .providers
         .insert(provider.worker_id, provider.clone());
-    tracing::info!(worker_id = %provider.worker_id, hostname = %provider.hostname,
-        supports_wasm = provider.supports_wasm, "provider registered");
+    tracing::info!(
+        worker_id = %provider.worker_id,
+        hostname = %provider.hostname,
+        supports_wasm = provider.supports_wasm,
+        "provider registered"
+    );
     provider
 }
 

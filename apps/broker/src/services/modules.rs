@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 pub const MAX_MODULE_SIZE: usize = 16 * 1024 * 1024;
 
+/// Check the WASM header and store bytes under their content hash.
 pub async fn store(
     state: &AppState,
     bytes: &[u8],

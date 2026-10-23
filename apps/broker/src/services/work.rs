@@ -1,8 +1,11 @@
+//! Capability-aware work assignment and result acceptance.
+
 use super::{ServiceError, providers};
 use crate::state::AppState;
 use protocol::{JobStatus, WorkResult, WorkUnit};
 use uuid::Uuid;
 
+/// Return an existing assignment or claim compatible queued work.
 pub async fn claim(
     state: &AppState,
     worker_id: Uuid,
@@ -25,6 +28,7 @@ pub async fn claim(
             "returning existing assignment");
         return Ok(Some(work.clone()));
     }
+    // Skip unsupported modules so built-in work can still reach this worker.
     let position = inner
         .queue
         .iter()
@@ -43,16 +47,22 @@ pub async fn claim(
     Ok(Some(work))
 }
 
+/// Accept results only from the worker holding the exact assignment.
 pub async fn complete(
     state: &AppState,
     result: WorkResult,
 ) -> Result<(), ServiceError> {
     let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
-    tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
-        "result received");
+    tracing::debug!(
+        %job_id,
+        worker_id = %result.worker_id,
+        work_id = %result.work_id,
+        "result received"
+    );
     let assignment =
         inner.assigned.get(&job_id).ok_or(ServiceError::Conflict)?;
+    // Reject stale or mismatched results before changing job state.
     if assignment.id != result.work_id
         || assignment.assigned_worker != Some(result.worker_id)
     {

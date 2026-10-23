@@ -1,3 +1,5 @@
+//! CPU workloads operating on JSON-encoded vectors and matrices.
+
 use async_trait::async_trait;
 use serde_json::Value;
 
@@ -74,6 +76,7 @@ impl ComputeRuntime for CpuRuntime {
 
         let mut values = vec![0.0_f32; m * n];
 
+        // Matrices use row-major storage: A is m by k, B is k by n.
         for row in 0..m {
             for col in 0..n {
                 for i in 0..k {
