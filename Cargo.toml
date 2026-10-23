@@ -9,6 +9,8 @@ members = [
     "crates/runtime",
     "crates/scheduler",
     "crates/transport",
+    
+    "xtask",
 ]
 
 [workspace.dependencies]
