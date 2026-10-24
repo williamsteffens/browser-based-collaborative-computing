@@ -247,6 +247,7 @@ dependencies = [
  "dotenvy",
  "hex",
  "protocol",
+ "scheduler",
  "serde",
  "serde_json",
  "sha2",
@@ -1979,6 +1980,11 @@ dependencies = [
 [[package]]
 name = "scheduler"
 version = "0.1.0"
+dependencies = [
+ "protocol",
+ "serde_json",
+ "uuid",
+]
 
 [[package]]
 name = "scopeguard"

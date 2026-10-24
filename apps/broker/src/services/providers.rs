@@ -21,7 +21,7 @@ pub async fn register(
     let provider = WorkerInfo {
         worker_id: request.worker_id,
         hostname: request.hostname,
-        supports_wasm: request.supports_wasm,
+        capabilities: request.capabilities,
         status: WorkerStatus::Online,
         last_heartbeat: now(),
     };
@@ -31,13 +31,25 @@ pub async fn register(
         .await
         .providers
         .insert(provider.worker_id, provider.clone());
-    tracing::info!(
-        worker_id = %provider.worker_id,
-        hostname = %provider.hostname,
-        supports_wasm = provider.supports_wasm,
-        "provider registered"
-    );
+    tracing::info!(worker_id = %provider.worker_id, hostname = %provider.hostname,
+        supports_wasm = provider.capabilities.supports_wasm, "provider registered");
     provider
+}
+
+pub async fn heartbeat(
+    state: &AppState,
+    worker_id: uuid::Uuid,
+) -> Result<(), super::ServiceError> {
+    let mut inner = state.inner.write().await;
+    let provider = inner
+        .providers
+        .get_mut(&worker_id)
+        .ok_or(super::ServiceError::NotFound)?;
+    provider.last_heartbeat = now();
+    provider.status = WorkerStatus::Online;
+    // POST /providers/{id}/heartbeat renews the provider's active work leases.
+    inner.scheduler.heartbeat(worker_id);
+    Ok(())
 }
 
 pub(super) fn now() -> u64 {

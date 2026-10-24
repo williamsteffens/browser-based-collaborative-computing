@@ -28,18 +28,18 @@ Start the broker on the default address, `http://127.0.0.1:42069`:
 cargo run -p broker -- start
 ```
 
-| Subcommand | Description |
-|---|---|
-| `start` | Start the HTTP server. |
-| `debug` | Start the HTTP server with detailed activity logs. |
+| Subcommand | Description                                        |
+| ---------- | -------------------------------------------------- |
+| `start`    | Start the HTTP server.                             |
+| `debug`    | Start the HTTP server with detailed activity logs. |
 
 Both subcommands accept these optional flags:
 
-| Flag | Default | Description |
-|---|---|---|
-| `--host <IP>` | `127.0.0.1` | IP address to bind to. |
-| `--port <PORT>` | `42069` | Port to listen on. |
-| `--transport <TRANSPORT>` | `http-polling` | Transport to use. |
+| Flag                      | Default        | Description            |
+| ------------------------- | -------------- | ---------------------- |
+| `--host <IP>`             | `127.0.0.1`    | IP address to bind to. |
+| `--port <PORT>`           | `42069`        | Port to listen on.     |
+| `--transport <TRANSPORT>` | `http-polling` | Transport to use.      |
 
 For example, enable detailed logs and use a custom port:
 
@@ -56,24 +56,24 @@ cargo run -p broker -- start --help
 
 ## API Endpoints Exposed by the Broker
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/` | Serves the browser provider website. |
-| GET | `/client/` | Serves the client website for submitting and monitoring jobs. |
-| GET | `/health` | Returns `ok` to indicate the broker is reachable. |
-| GET | `/status` | Returns counts of jobs, registered workers, and queued work units. |
-| GET | `/status/workers` | Lists registered workers, their capabilities, status, and last heartbeat. |
-| POST | `/jobs` | Accepts JSON jobs or multipart WASM upload-and-call requests; returns the job with a generated ID. |
-| GET | `/jobs/status` | Lists job IDs and their current statuses, including completed or failed results. |
-| GET | `/jobs/{id}` | Returns a job's status and its result when available; returns HTTP 404 for an unknown job. |
-| POST | `/modules` | Uploads raw WASM bytes and returns their SHA-256 hash and size. |
-| GET | `/modules/{hash}` | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash. |
-| POST | `/workers/register` | Registers a worker using its ID, hostname, and WASM capability. |
-| POST | `/workers/{id}/heartbeat` | Marks the worker online, updates its heartbeat, and renews active work leases; returns HTTP 404 for an unknown worker. |
-| GET | `/workers/{id}/work` | Assigns the first compatible queued work unit, or returns `null` if no work can be assigned. |
-| POST | `/results` | Accepts a result containing `worker_id`, `work_id`, `job_id`, `success`, and `result`; returns HTTP 409 for an expired or mismatched assignment. |
-| GET | `/ws` | Placeholder endpoint; WebSocket communication is not implemented. |
-
+| Method | Endpoint                    | Description                                                                                                                                      |
+| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/`                         | Serves the browser provider website.                                                                                                             |
+| GET    | `/client/`                  | Serves the client website for submitting and monitoring jobs.                                                                                    |
+| GET    | `/health`                   | Returns `ok` to indicate the broker is reachable.                                                                                                |
+| GET    | `/status`                   | Returns counts of jobs, registered workers, and queued work units.                                                                               |
+| GET    | `/status/jobs`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
+| GET    | `/providers/status`         | Lists registered providers, their capabilities, status, and last heartbeat.                                                                      |
+| POST   | `/jobs`                     | Accepts JSON jobs or multipart WASM upload-and-call requests; returns the job with a generated ID.                                               |
+| GET    | `/jobs/status`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
+| GET    | `/jobs/{id}`                | Returns a job's status and its result when available; returns HTTP 404 for an unknown job.                                                       |
+| POST   | `/modules`                  | Uploads raw WASM bytes and returns their SHA-256 hash and size.                                                                                  |
+| GET    | `/modules/{hash}`           | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash.                                                           |
+| POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities.                                                                                   |
+| POST   | `/providers/{id}/heartbeat` | Marks the provider online, updates its heartbeat, and renews its active work lease; returns HTTP 404 for an unknown provider.                    |
+| GET    | `/providers/{id}/work`      | Assigns the oldest queued work unit compatible with the provider, or returns `null` if no work can be assigned.                                  |
+| POST   | `/results`                  | Accepts a result containing `worker_id`, `work_id`, `job_id`, `success`, and `result`; returns HTTP 409 for an expired or mismatched assignment. |
+| GET    | `/ws`                       | Placeholder endpoint; WebSocket communication is not implemented.                                                                                |
 
 ## Serving the browser provider
 
@@ -99,7 +99,6 @@ API routes keep their existing behavior. The API can still run without a fronten
 For frontend development, `npm run dev` serves Vite on port 5173 and proxies API
 requests to the broker at `http://localhost:42069`.
 
-
 ## Client website and worker recovery
 
 The client website is served at `/client/`; its source is in `apps/client/web`.
@@ -107,10 +106,12 @@ Use `BROKER_CLIENT_ROOT` to change the directory. It submits built-in jobs and W
 calls and polls job and worker status. `GET /status/workers` lists registered
 workers, including their online/offline status.
 
-The broker checks worker heartbeats and work leases every second. After 20 seconds
-without a heartbeat a worker becomes offline. Work has a 30-second lease renewed
-by worker heartbeats; disconnected or expired assignments return to the queue.
-After three abandoned assignments the job fails. Workers become online again
+The broker reaps expired work leases and checks provider liveness every second.
+After 20 seconds without a heartbeat a provider becomes offline. Work has a
+30-second lease, renewed by provider heartbeats. The native provider sends a
+heartbeat every 10 seconds while executing work; providers that stop renewing
+their lease have their work retried. Explicit execution failures are retried too.
+After three attempts, the job is marked failed. Providers become online again
 when they heartbeat and re-register if the broker has restarted.
 
 `POST /results` now requires `worker_id` and `work_id` alongside the existing
@@ -119,7 +120,6 @@ when they heartbeat and re-register if the broker has restarted.
 receive HTTP 409 and cannot overwrite a newer result. Providers retry network
 failures during polling and result submission. Recovery provides at-least-once
 execution; modules should tolerate being run again. Broker state remains in memory.
-
 
 ## Upload and call a WASM module in one request
 

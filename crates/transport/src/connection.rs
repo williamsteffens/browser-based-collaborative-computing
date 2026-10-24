@@ -52,7 +52,7 @@ pub trait ProviderTransport: Send + Sync {
         &self,
         registration: &WorkerRegistration,
     ) -> Result<(), TransportError>;
-    /// Repeated polls may return the same active assignment.
+    async fn heartbeat(&self, worker_id: Uuid) -> Result<(), TransportError>;
     async fn claim(
         &self,
         worker_id: Uuid,

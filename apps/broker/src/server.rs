@@ -77,10 +77,24 @@ pub async fn run(
         "broker listening"
     );
 
-    axum::serve(listener, router_for_transport(state, kind))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("broker server failed")?;
+    let reaper_state = state.clone();
+    // Reap expired work leases in the background while the broker is serving requests.
+    let reaper = tokio::spawn(async move {
+        let mut interval =
+            tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+            crate::services::work::reap_expired(&reaper_state).await;
+        }
+    });
+
+    let server_result =
+        axum::serve(listener, router_for_transport(state, kind))
+            .with_graceful_shutdown(shutdown_signal())
+            .await
+            .context("broker server failed");
+    reaper.abort();
+    server_result?;
     tracing::info!("broker stopped");
 
     Ok(())

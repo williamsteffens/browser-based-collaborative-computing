@@ -52,14 +52,10 @@ pub async fn submit(
     };
 
     inner.jobs.insert(job.id, JobStatus::Queued);
-    inner.queue.push_back(work);
-    tracing::info!(
-        job_id = %job.id,
-        workload = ?job.workload,
-        module_hash = ?job.module_hash,
-        queued = inner.queue.len(),
-        "job queued"
-    );
+    // POST /jobs queues work for a compatible provider to claim.
+    inner.scheduler.submit(work);
+    tracing::info!(job_id = %job.id, workload = ?job.workload, module_hash = ?job.module_hash,
+        "job queued");
     Ok(job)
 }
 

@@ -91,6 +91,19 @@ impl ProviderTransport for HttpPolling {
         Ok(())
     }
 
+    async fn heartbeat(&self, worker_id: Uuid) -> Result<(), TransportError> {
+        let path = format!("providers/{worker_id}/heartbeat");
+        let response = self
+            .client
+            .post(self.endpoint(&path)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+        check_response(response).await?;
+
+        Ok(())
+    }
+
     async fn claim(
         &self,
         worker_id: Uuid,

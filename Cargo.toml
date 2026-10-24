@@ -17,6 +17,7 @@ members = [
 protocol = {path = "crates/protocol"}
 transport = {path = "crates/transport"}
 runtime = {path = "crates/runtime"}
+scheduler = {path = "crates/scheduler"}
 
 anyhow = "1.0.104"
 async-trait = "0.1.92"
