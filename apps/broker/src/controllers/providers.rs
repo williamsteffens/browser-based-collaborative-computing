@@ -1,3 +1,5 @@
+//! HTTP endpoints for provider registration and work exchange.
+
 use crate::{
     services::{providers, work},
     state::AppState,
@@ -20,7 +22,9 @@ pub fn router() -> Router<AppState> {
         .route("/results", post(complete))
 }
 
-pub async fn list_providers(State(state): State<AppState>) -> Json<Vec<WorkerInfo>> {
+pub async fn list_providers(
+    State(state): State<AppState>,
+) -> Json<Vec<WorkerInfo>> {
     Json(providers::list(&state).await)
 }
 

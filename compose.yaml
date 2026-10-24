@@ -1,0 +1,25 @@
+services:
+    broker:
+        build:
+            context: .
+            target: broker
+        ports:
+            - "127.0.0.1:42069:42069"
+        healthcheck:
+            interval: 2s
+            timeout: 5s
+            start_period: 5s
+            retries: 15
+
+    provider:
+        build:
+            context: .
+            target: provider
+        command:
+            - --broker
+            - http://broker:42069
+            - --runtime
+            - cpu
+        depends_on:
+            broker:
+                condition: service_healthy

@@ -1,0 +1,18 @@
+# Only include files needed to compile the workspace.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!apps/
+!apps/**
+!crates/
+!crates/**
+!shaders/
+!shaders/**
+!xtask/
+!xtask/**
+**/target
+**/node_modules
+**/dist
+**/.env
+**/.env.*

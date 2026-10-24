@@ -29,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
         registration.worker_id, cli.broker, cli.transport, cli.runtime
     );
 
-    // Verify the selected transport and register, retrying transient connection errors.
+    // Retry transient failures; configuration errors require user action.
     loop {
         let connection = async {
             broker.verify_broker().await?;
@@ -46,9 +46,9 @@ async fn main() -> anyhow::Result<()> {
         tokio::time::sleep(delay).await;
     }
 
+    // Retain completed output across submission failures to avoid recomputing.
     let mut pending = None;
 
-    // Main work loop, polling for work and submitting results
     loop {
         if let Some(result) = &pending {
             match broker.submit(result).await {
@@ -62,7 +62,9 @@ async fn main() -> anyhow::Result<()> {
                     pending = None;
                 }
 
-                Err(error) => eprintln!("result submission failed; retrying: {error}"),
+                Err(error) => {
+                    eprintln!("result submission failed; retrying: {error}")
+                }
             }
         } else {
             match broker.claim(registration.worker_id).await {
@@ -86,7 +88,10 @@ async fn main() -> anyhow::Result<()> {
                     };
                     let (success, result) = match execution_result {
                         Ok(result) => (true, result),
-                        Err(error) => (false, serde_json::json!({"error": format!("{error:#}")})),
+                        Err(error) => (
+                            false,
+                            serde_json::json!({"error": format!("{error:#}")}),
+                        ),
                     };
 
                     pending = Some(WorkResult {

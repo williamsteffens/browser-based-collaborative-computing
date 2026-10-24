@@ -1,9 +1,14 @@
+//! Execute built-in assignments using the selected compute runtime.
+
 use anyhow::{Context, ensure};
 use protocol::WorkUnit;
 use runtime::ComputeRuntime;
 use serde_json::Value;
 
-pub async fn execute(runtime: &dyn ComputeRuntime, work: &WorkUnit) -> anyhow::Result<Value> {
+pub async fn execute(
+    runtime: &dyn ComputeRuntime,
+    work: &WorkUnit,
+) -> anyhow::Result<Value> {
     ensure!(
         work.module_hash.is_none() && work.rpc.is_none(),
         "WASM execution is not supported by the native provider"

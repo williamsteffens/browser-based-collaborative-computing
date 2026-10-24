@@ -21,7 +21,9 @@ impl TransportError {
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Connection(_) => true,
-            Self::Http { status, .. } => *status >= 500 || matches!(status, 408 | 429),
+            Self::Http { status, .. } => {
+                *status >= 500 || matches!(status, 408 | 429)
+            }
             _ => false,
         }
     }
@@ -30,9 +32,15 @@ impl TransportError {
 impl fmt::Display for TransportError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Connection(message) => write!(formatter, "connection failed: {message}"),
-            Self::Http { status, details } => write!(formatter, "HTTP {status}: {details}"),
-            Self::Protocol(message) => write!(formatter, "invalid broker response: {message}"),
+            Self::Connection(message) => {
+                write!(formatter, "connection failed: {message}")
+            }
+            Self::Http { status, details } => {
+                write!(formatter, "HTTP {status}: {details}")
+            }
+            Self::Protocol(message) => {
+                write!(formatter, "invalid broker response: {message}")
+            }
             Self::Configuration(message) => {
                 write!(formatter, "invalid transport configuration: {message}")
             }

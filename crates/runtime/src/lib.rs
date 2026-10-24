@@ -1,3 +1,5 @@
+//! CPU and GPU implementations of built-in compute workloads.
+
 use anyhow::Context;
 use clap::ValueEnum;
 
@@ -18,7 +20,7 @@ pub enum RuntimeKind {
 }
 
 pub fn create_runtime(
-    kind: RuntimeKind
+    kind: RuntimeKind,
 ) -> anyhow::Result<Box<dyn ComputeRuntime>> {
     match kind {
         RuntimeKind::Cpu => Ok(Box::new(

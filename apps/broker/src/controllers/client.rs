@@ -1,3 +1,5 @@
+//! HTTP endpoints for job submission and WASM module storage.
+
 use crate::{
     services::{job, modules},
     state::AppState,
@@ -18,7 +20,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/modules",
-            post(upload_module).layer(DefaultBodyLimit::max(modules::MAX_MODULE_SIZE)),
+            post(upload_module)
+                .layer(DefaultBodyLimit::max(modules::MAX_MODULE_SIZE)),
         )
         .route("/modules/{hash}", get(download_module))
         .route("/jobs", post(submit_job))
@@ -26,7 +29,9 @@ pub fn router() -> Router<AppState> {
         .route("/jobs/{id}", get(get_job))
 }
 
-pub async fn list_jobs(State(state): State<AppState>) -> Json<HashMap<Uuid, JobStatus>> {
+pub async fn list_jobs(
+    State(state): State<AppState>,
+) -> Json<HashMap<Uuid, JobStatus>> {
     Json(job::list(&state).await)
 }
 
@@ -60,10 +65,14 @@ async fn upload_module(
         .map_err(super::routes::service_error)
 }
 
-async fn download_module(State(state): State<AppState>, Path(hash): Path<String>) -> Response {
+async fn download_module(
+    State(state): State<AppState>,
+    Path(hash): Path<String>,
+) -> Response {
     match modules::get(&state, &hash).await {
         Some(bytes) => {
-            ([(header::CONTENT_TYPE, "application/wasm")], bytes.to_vec()).into_response()
+            ([(header::CONTENT_TYPE, "application/wasm")], bytes.to_vec())
+                .into_response()
         }
         None => StatusCode::NOT_FOUND.into_response(),
     }

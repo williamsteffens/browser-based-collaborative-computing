@@ -15,11 +15,15 @@ pub fn router(state: AppState) -> Router {
     router_for_transport(state, transport::TransportKind::HttpPolling)
 }
 
-pub fn router_for_transport(state: AppState, kind: transport::TransportKind) -> Router {
+pub fn router_for_transport(
+    state: AppState,
+    kind: transport::TransportKind,
+) -> Router {
     let web_root = std::env::var_os("BROKER_PROVIDER_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../provider/web/dist")
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../provider/web/dist")
         });
 
     let api = match kind {
@@ -47,8 +51,13 @@ async fn log_request(request: Request, next: Next) -> Response {
     tracing::debug!(%method, %path, "HTTP request received");
     let response = next.run(request).await;
 
-    tracing::debug!(%method, %path, status = response.status().as_u16(),
-        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0, "HTTP response sent");
+    tracing::debug!(
+        %method,
+        %path,
+        status = response.status().as_u16(),
+        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+        "HTTP response sent"
+    );
     response
 }
 
@@ -62,7 +71,11 @@ pub async fn run(
         .await
         .with_context(|| format!("failed to bind broker to {address}"))?;
 
-    tracing::info!(address = %listener.local_addr()?, transport = %kind, "broker listening");
+    tracing::info!(
+        address = %listener.local_addr()?,
+        transport = %kind,
+        "broker listening"
+    );
 
     let reaper_state = state.clone();
     let reaper = tokio::spawn(async move {

@@ -1,9 +1,15 @@
+//! Capability-aware work assignment and result acceptance.
+
 use super::{ServiceError, providers};
 use crate::state::AppState;
 use protocol::{JobResult, JobStatus, WorkResult, WorkUnit, WorkerStatus};
 use uuid::Uuid;
 
-pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>, ServiceError> {
+/// Return an existing assignment or claim compatible queued work.
+pub async fn claim(
+    state: &AppState,
+    worker_id: Uuid,
+) -> Result<Option<WorkUnit>, ServiceError> {
     let mut inner = state.inner.write().await;
     let provider = inner
         .providers
@@ -23,7 +29,11 @@ pub async fn claim(state: &AppState, worker_id: Uuid) -> Result<Option<WorkUnit>
     Ok(Some(work))
 }
 
-pub async fn complete(state: &AppState, result: WorkResult) -> Result<(), ServiceError> {
+/// Accept results only from the worker holding the exact assignment.
+pub async fn complete(
+    state: &AppState,
+    result: WorkResult,
+) -> Result<(), ServiceError> {
     let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
