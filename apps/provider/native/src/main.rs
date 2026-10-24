@@ -67,6 +67,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
         } else {
+            // Poll for work; an existing assignment is returned on repeated polls.
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
@@ -80,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
                         tokio::select! {
                             result = &mut execution => break result,
                             _ = heartbeat.tick() => {
+                                // Keep the work lease alive during execution.
                                 if let Err(error) = broker.heartbeat(registration.worker_id).await {
                                     eprintln!("worker heartbeat failed: {error}");
                                 }

@@ -40,7 +40,10 @@ impl Default for Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(lease: Duration, max_attempts: u32) -> Result<Self, &'static str> {
+    pub fn new(
+        lease: Duration,
+        max_attempts: u32,
+    ) -> Result<Self, &'static str> {
         if max_attempts == 0 {
             return Err("max_attempts must be greater than zero");
         }
@@ -52,15 +55,23 @@ impl Scheduler {
         })
     }
 
+    /// Queues work for a compatible worker to claim.
     pub fn submit(&mut self, work: WorkUnit) {
         self.queue.push_back(work);
     }
 
     /// Assigns the oldest compatible work item and starts its lease.
     /// Repeated polls from an assigned worker return its current assignment.
-    pub fn assign(&mut self, worker: Uuid, capabilities: &Capabilities) -> Option<WorkUnit> {
-        if let Some(assignment) = self.in_flight.values().find(|item| item.worker == worker) {
-            return (assignment.expires_at > Instant::now()).then(|| assignment.work.clone());
+    pub fn assign(
+        &mut self,
+        worker: Uuid,
+        capabilities: &Capabilities,
+    ) -> Option<WorkUnit> {
+        if let Some(assignment) =
+            self.in_flight.values().find(|item| item.worker == worker)
+        {
+            return (assignment.expires_at > Instant::now())
+                .then(|| assignment.work.clone());
         }
 
         let position = self
@@ -71,7 +82,8 @@ impl Scheduler {
         work.id = Uuid::new_v4();
         work.attempts += 1;
         work.assigned_worker = Some(worker);
-        work.lease_expires_at = Some(unix_seconds().saturating_add(self.lease.as_secs()));
+        work.lease_expires_at =
+            Some(unix_seconds().saturating_add(self.lease.as_secs()));
         let expires_at = Instant::now() + self.lease;
         self.in_flight.insert(
             work.id,
@@ -88,7 +100,8 @@ impl Scheduler {
     pub fn heartbeat(&mut self, worker: Uuid) -> bool {
         let now = Instant::now();
         let expires_at = Instant::now() + self.lease;
-        let lease_expires_at = unix_seconds().saturating_add(self.lease.as_secs());
+        let lease_expires_at =
+            unix_seconds().saturating_add(self.lease.as_secs());
         let mut renewed = false;
         for assignment in self.in_flight.values_mut() {
             if assignment.worker == worker && assignment.expires_at > now {
@@ -101,7 +114,12 @@ impl Scheduler {
     }
 
     /// Removes an assignment only if the submitting worker still owns it.
-    pub fn complete(&mut self, work_id: Uuid, worker: Uuid, job_id: Uuid) -> Option<WorkUnit> {
+    pub fn complete(
+        &mut self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<WorkUnit> {
         let assignment = self.in_flight.get(&work_id)?;
         if assignment.worker != worker
             || assignment.work.job_id != job_id
@@ -146,7 +164,9 @@ impl Scheduler {
             exhausted: Vec::new(),
         };
         for (id, _) in expired {
-            let Some(mut work) = self.in_flight.remove(&id).map(|item| item.work) else {
+            let Some(mut work) =
+                self.in_flight.remove(&id).map(|item| item.work)
+            else {
                 continue;
             };
             work.assigned_worker = None;

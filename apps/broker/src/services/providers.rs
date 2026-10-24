@@ -36,7 +36,10 @@ pub async fn register(
     provider
 }
 
-pub async fn heartbeat(state: &AppState, worker_id: uuid::Uuid) -> Result<(), super::ServiceError> {
+pub async fn heartbeat(
+    state: &AppState,
+    worker_id: uuid::Uuid,
+) -> Result<(), super::ServiceError> {
     let mut inner = state.inner.write().await;
     let provider = inner
         .providers
@@ -44,6 +47,7 @@ pub async fn heartbeat(state: &AppState, worker_id: uuid::Uuid) -> Result<(), su
         .ok_or(super::ServiceError::NotFound)?;
     provider.last_heartbeat = now();
     provider.status = WorkerStatus::Online;
+    // POST /providers/{id}/heartbeat renews the provider's active work leases.
     inner.scheduler.heartbeat(worker_id);
     Ok(())
 }

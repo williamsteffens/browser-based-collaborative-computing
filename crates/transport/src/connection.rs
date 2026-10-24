@@ -48,9 +48,15 @@ pub struct TransportInfo {
 #[async_trait]
 pub trait ProviderTransport: Send + Sync {
     async fn verify_broker(&self) -> Result<(), TransportError>;
-    async fn register(&self, registration: &WorkerRegistration) -> Result<(), TransportError>;
+    async fn register(
+        &self,
+        registration: &WorkerRegistration,
+    ) -> Result<(), TransportError>;
     async fn heartbeat(&self, worker_id: Uuid) -> Result<(), TransportError>;
-    async fn claim(&self, worker_id: Uuid) -> Result<Option<WorkUnit>, TransportError>;
+    async fn claim(
+        &self,
+        worker_id: Uuid,
+    ) -> Result<Option<WorkUnit>, TransportError>;
     async fn submit(&self, result: &WorkResult) -> Result<(), TransportError>;
 }
 

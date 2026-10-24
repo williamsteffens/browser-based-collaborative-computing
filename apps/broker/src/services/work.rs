@@ -19,6 +19,7 @@ pub async fn claim(
     provider.status = WorkerStatus::Online;
     let capabilities = provider.capabilities.clone();
     tracing::debug!(%worker_id, "provider requesting work");
+    // Provider polling claims compatible work or returns its current assignment.
     let Some(work) = inner.scheduler.assign(worker_id, &capabilities) else {
         tracing::debug!(%worker_id, "no queued work available");
         return Ok(None);
@@ -39,6 +40,7 @@ pub async fn complete(
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
     if result.output.success {
+        // Accept results only from the worker holding the unexpired assignment.
         inner
             .scheduler
             .complete(result.work_id, result.worker_id, job_id)
@@ -48,6 +50,7 @@ pub async fn complete(
             .jobs
             .insert(job_id, JobStatus::Completed(result.output));
     } else {
+        // Failed results are retried until the scheduler's attempt limit is reached.
         match inner
             .scheduler
             .fail(result.work_id, result.worker_id, job_id)
@@ -70,6 +73,7 @@ pub async fn complete(
 
 pub async fn reap_expired(state: &AppState) {
     let mut inner = state.inner.write().await;
+    // Expired leases are retried or marked exhausted; the broker runs this periodically.
     let reaped = inner.scheduler.reap_expired();
     for work in reaped.retried {
         tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
@@ -193,7 +197,8 @@ mod tests {
         let job_id = Uuid::new_v4();
         {
             let mut inner = state.inner.write().await;
-            inner.scheduler = scheduler::Scheduler::new(Duration::ZERO, 1).unwrap();
+            inner.scheduler =
+                scheduler::Scheduler::new(Duration::ZERO, 1).unwrap();
             inner.jobs.insert(job_id, JobStatus::Queued);
             inner.scheduler.submit(work(job_id));
         }

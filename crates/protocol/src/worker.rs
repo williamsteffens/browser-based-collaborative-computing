@@ -47,12 +47,13 @@ mod tests {
 
     #[test]
     fn capabilities_keep_the_existing_registration_json_shape() {
-        let registration: WorkerRegistration = serde_json::from_value(serde_json::json!({
-            "worker_id": Uuid::new_v4(),
-            "hostname": "provider",
-            "supports_wasm": true
-        }))
-        .unwrap();
+        let registration: WorkerRegistration =
+            serde_json::from_value(serde_json::json!({
+                "worker_id": Uuid::new_v4(),
+                "hostname": "provider",
+                "supports_wasm": true
+            }))
+            .unwrap();
         assert!(registration.capabilities.supports_wasm);
         assert_eq!(
             serde_json::to_value(registration).unwrap()["supports_wasm"],
@@ -62,11 +63,12 @@ mod tests {
 
     #[test]
     fn missing_capabilities_default_to_no_wasm_support() {
-        let registration: WorkerRegistration = serde_json::from_value(serde_json::json!({
-            "worker_id": Uuid::new_v4(),
-            "hostname": "provider"
-        }))
-        .unwrap();
+        let registration: WorkerRegistration =
+            serde_json::from_value(serde_json::json!({
+                "worker_id": Uuid::new_v4(),
+                "hostname": "provider"
+            }))
+            .unwrap();
         assert!(!registration.capabilities.supports_wasm);
     }
 }

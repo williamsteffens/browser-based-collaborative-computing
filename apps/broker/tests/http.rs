@@ -35,7 +35,7 @@ async fn starter_routes_return_empty_state_and_missing_jobs_return_404() {
 }
 
 #[tokio::test]
-async fn provider_heartbeat_renews_registered_provider() {
+async fn heartbeat_for_registered_provider_returns_no_content() {
     let state = AppState::default();
     let worker_id = uuid::Uuid::new_v4();
     let app = server::router(state.clone());
