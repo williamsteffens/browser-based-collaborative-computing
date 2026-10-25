@@ -15,7 +15,11 @@ pub struct Capabilities {
 
 impl Capabilities {
     pub fn can_run(&self, work: &WorkUnit) -> bool {
-        work.module_hash.is_none() || self.supports_wasm
+        if work.module_hash.is_some() {
+            self.supports_wasm
+        } else {
+            self.supports_builtins
+        }
     }
 }
 
