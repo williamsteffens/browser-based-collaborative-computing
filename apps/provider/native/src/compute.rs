@@ -107,6 +107,7 @@ mod tests {
         engine.compile_and_cache("add", &bytes).unwrap();
         let mut work = assignment(json!({}));
         work.workload = None;
+        work.parameters = None;
         work.module_hash = Some("add".into());
         work.rpc = Some(protocol::RpcCall {
             function: "add".into(),

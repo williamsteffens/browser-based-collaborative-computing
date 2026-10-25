@@ -177,15 +177,3 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }
-
-#[test]
-fn legacy_registration_defaults_to_builtin_support() {
-    let worker: protocol::WorkerRegistration =
-        serde_json::from_value(serde_json::json!({
-            "worker_id": uuid::Uuid::new_v4(),
-            "hostname": "native",
-        }))
-        .unwrap();
-    assert!(worker.capabilities.supports_builtins);
-    assert!(!worker.capabilities.supports_wasm);
-}

@@ -232,7 +232,7 @@ mod tests {
         scheduler.submit(built_in.clone());
 
         let assigned = scheduler
-            .assign(Uuid::new_v4(), &capabilities(true, true))
+            .assign(Uuid::new_v4(), &capabilities(false, true))
             .unwrap();
 
         assert_eq!(assigned.job_id, built_in.job_id);
