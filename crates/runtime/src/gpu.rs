@@ -135,6 +135,7 @@ impl GpuRuntime {
         self.queue
             .write_buffer(&b_buffer, 0, bytemuck::cast_slice(&b));
 
+        // 3. Load shader
         let shader =
             self.device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -142,6 +143,7 @@ impl GpuRuntime {
                     source: wgpu::ShaderSource::Wgsl(VECTOR_ADD_SHADER.into()),
                 });
 
+        // 4. Describe bindings
         let bind_group_layout = self.device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("vector-add-bind-group-layout"),
@@ -186,6 +188,7 @@ impl GpuRuntime {
             },
         );
 
+        // 5. Create pipeline
         let pipeline_layout = self.device.create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("vector-add-pipeline-layout"),
@@ -206,6 +209,7 @@ impl GpuRuntime {
             },
         );
 
+        // 6. Create bind group
         let bind_group =
             self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("vector-add-bind-group"),
@@ -226,6 +230,7 @@ impl GpuRuntime {
                 ],
             });
 
+        // 7. Dispatch GPU compute
         let mut encoder = self.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("vector-add-command-encoder"),
@@ -247,6 +252,7 @@ impl GpuRuntime {
             compute_pass.dispatch_workgroups(workgroups, 1, 1);
         }
 
+        // 8. Copy GPU result into readable staging buffer
         encoder.copy_buffer_to_buffer(
             &result_buffer,
             0,
@@ -639,6 +645,7 @@ impl GpuRuntime {
             bytemuck::cast_slice(&gpu_params),
         );
 
+        // 3. Load shader.
         let shader =
             self.device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -648,6 +655,7 @@ impl GpuRuntime {
                     ),
                 });
 
+        // 4. Define bindings.
         let bind_group_layout = self.device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("matrix-bind-group-layout"),
@@ -702,6 +710,7 @@ impl GpuRuntime {
             },
         );
 
+        // 5. Create pipeline.
         let pipeline_layout = self.device.create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("matrix-pipeline-layout"),
@@ -722,6 +731,7 @@ impl GpuRuntime {
             },
         );
 
+        // 6. Bind buffers.
         let bind_group =
             self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("matrix-bind-group"),
@@ -746,6 +756,7 @@ impl GpuRuntime {
                 ],
             });
 
+        // 7. Dispatch GPU compute.
         let mut encoder = self.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("matrix-command-encoder"),
@@ -768,6 +779,7 @@ impl GpuRuntime {
             );
         }
 
+        // 8. Copy result to readable buffer.
         encoder.copy_buffer_to_buffer(
             &result_buffer,
             0,

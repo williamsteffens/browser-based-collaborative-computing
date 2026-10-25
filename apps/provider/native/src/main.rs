@@ -1,5 +1,6 @@
 mod cli;
 mod compute;
+mod wasm_engine;
 
 use clap::Parser;
 use cli::Cli;
@@ -12,13 +13,17 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     let runtime = runtime::create_runtime(cli.runtime)?;
+    let mut wasm_engine = wasm_engine::WasmEngine::new(Duration::from_millis(
+        cli.wasm_timeout_ms.get(),
+    ))?;
     let broker = transport::connect(cli.transport, &cli.broker)?;
 
     let registration = WorkerRegistration {
         worker_id: Uuid::new_v4(),
         hostname: std::env::var("HOSTNAME").unwrap_or_else(|_| "native".into()),
         capabilities: protocol::Capabilities {
-            supports_wasm: false,
+            supports_wasm: true,
+            supports_builtins: true,
         },
     };
 
@@ -71,24 +76,14 @@ async fn main() -> anyhow::Result<()> {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
-                    let execution = compute::execute(runtime.as_ref(), &work);
-                    tokio::pin!(execution);
-                    let mut heartbeat = tokio::time::interval_at(
-                        tokio::time::Instant::now() + Duration::from_secs(10),
-                        Duration::from_secs(10),
-                    );
-                    let execution_result = loop {
-                        tokio::select! {
-                            result = &mut execution => break result,
-                            _ = heartbeat.tick() => {
-                                // Keep the work lease alive during execution.
-                                if let Err(error) = broker.heartbeat(registration.worker_id).await {
-                                    eprintln!("worker heartbeat failed: {error}");
-                                }
-                            }
-                        }
-                    };
-                    let (success, result) = match execution_result {
+                    let (success, result) = match compute::execute(
+                        runtime.as_ref(),
+                        broker.as_ref(),
+                        &mut wasm_engine,
+                        &work,
+                    )
+                    .await
+                    {
                         Ok(result) => (true, result),
                         Err(error) => (
                             false,

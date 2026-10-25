@@ -16,3 +16,7 @@ serde_json.workspace = true
 uuid.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+wasmtime = { version = "50", default-features = false, features = ["anyhow", "cranelift", "demangle", "parallel-compilation", "runtime", "std"] }
+
+[dev-dependencies]
+wat = "1"

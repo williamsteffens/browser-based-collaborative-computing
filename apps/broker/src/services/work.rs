@@ -131,7 +131,7 @@ mod tests {
             module_hash: None,
             workload: None,
             rpc: None,
-            parameters: serde_json::Value::Null,
+            parameters: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,

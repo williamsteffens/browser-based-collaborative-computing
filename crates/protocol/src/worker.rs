@@ -9,6 +9,8 @@ use crate::WorkUnit;
 pub struct Capabilities {
     #[serde(default)]
     pub supports_wasm: bool,
+    #[serde(default = "default_supports_builtins")]
+    pub supports_builtins: bool,
 }
 
 impl Capabilities {
@@ -39,6 +41,10 @@ pub struct WorkerInfo {
 pub enum WorkerStatus {
     Online,
     Offline,
+}
+
+fn default_supports_builtins() -> bool {
+    true
 }
 
 #[cfg(test)]
