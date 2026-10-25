@@ -245,8 +245,10 @@ mod tests {
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
 
-        let first = scheduler.assign(worker, &capabilities(true, true)).unwrap();
-        let second = scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let first =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let second =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert_eq!(first.id, second.id);
         assert_eq!(first.attempts, 1);
@@ -260,13 +262,15 @@ mod tests {
         scheduler.submit(original);
         let worker = Uuid::new_v4();
 
-        let first = scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let first =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
         assert!(matches!(
             scheduler.fail(first.id, worker, first.job_id),
             Some(FailureDisposition::Retrying(_))
         ));
 
-        let second = scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let second =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
         assert_eq!(second.job_id, job_id);
         assert!(matches!(
             scheduler.fail(second.id, worker, second.job_id),
@@ -297,7 +301,8 @@ mod tests {
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
         let other_worker = Uuid::new_v4();
-        let assigned = scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let assigned =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert!(
             scheduler
@@ -316,7 +321,8 @@ mod tests {
         let mut scheduler = Scheduler::new(Duration::ZERO, 1).unwrap();
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
-        let assigned = scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let assigned =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert!(
             scheduler

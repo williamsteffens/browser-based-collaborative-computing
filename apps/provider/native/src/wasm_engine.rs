@@ -1,6 +1,6 @@
 //! Executes the same import-free numeric WASM RPC calls as the web provider.
 
-use anyhow::{Result, Context, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use protocol::RpcCall;
 use serde_json::Value;
 use std::{
@@ -10,16 +10,8 @@ use std::{
     time::Duration,
 };
 use wasmtime::{
-    Config, 
-    Engine, 
-    Instance,
-    Module,
-    Store,
-    StoreLimits,
-    StoreLimitsBuilder,
-    Trap,
-    Val,
-    ValType,
+    Config, Engine, Instance, Module, Store, StoreLimits, StoreLimitsBuilder,
+    Trap, Val, ValType,
 };
 
 const MAX_MODULES: usize = 16;
@@ -76,11 +68,7 @@ impl WasmEngine {
         Ok(())
     }
 
-    pub fn call(
-        &mut self,
-        hash: &str,
-        rpc: &RpcCall
-    ) -> Result<Value> {
+    pub fn call(&mut self, hash: &str, rpc: &RpcCall) -> Result<Value> {
         let module = self
             .modules
             .get(hash)

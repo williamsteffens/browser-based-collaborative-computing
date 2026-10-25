@@ -138,8 +138,8 @@ impl ProviderTransport for HttpPolling {
     }
 
     async fn fetch_module(
-        &self, 
-        hash: &str
+        &self,
+        hash: &str,
     ) -> Result<Vec<u8>, TransportError> {
         let path = format!("modules/{hash}");
         let response = self
@@ -151,7 +151,11 @@ impl ProviderTransport for HttpPolling {
 
         let response = check_response(response).await?;
 
-        response.bytes().await.map(|b| b.to_vec()).map_err(protocol_error)
+        response
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(protocol_error)
     }
 }
 
