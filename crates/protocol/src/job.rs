@@ -30,6 +30,48 @@ pub struct JobRequest {
     pub parameters: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HeftWorkflowRequest {
+    pub tasks: Vec<HeftWorkflowTask>,
+    #[serde(default)]
+    pub dependencies: Vec<HeftDependency>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HeftWorkflowTask {
+    pub id: String,
+    pub job: JobRequest,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProcessorExecutionTime {
+    pub worker_id: Uuid,
+    pub duration: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HeftDependency {
+    pub from: String,
+    pub to: String,
+    pub communication_cost: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HeftWorkflow {
+    pub tasks: std::collections::HashMap<String, Job>,
+    pub schedule: Vec<HeftScheduleEntry>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HeftScheduleEntry {
+    pub task_id: String,
+    pub job_id: Uuid,
+    pub worker_id: Uuid,
+    pub rank: f64,
+    pub start_time: u64,
+    pub end_time: u64,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub enum JobStatus {
     Queued,

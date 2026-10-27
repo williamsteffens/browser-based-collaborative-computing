@@ -63,16 +63,17 @@ cargo run -p broker -- start --help
 | GET    | `/health`                   | Returns `ok` to indicate the broker is reachable.                                                                                                |
 | GET    | `/status`                   | Returns counts of jobs, registered workers, and queued work units.                                                                               |
 | GET    | `/status/jobs`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
-| GET    | `/providers/status`         | Lists registered providers, their capabilities, status, and last heartbeat.                                                                      |
-| POST   | `/jobs`                     | Accepts JSON jobs or multipart WASM upload-and-call requests; returns the job with a generated ID.                                               |
+| GET    | `/providers/status`         | Lists registered providers, synthetic processing power, capabilities, status, and last heartbeat.                                                |
+| POST   | `/jobs`                     | Accepts JSON jobs or multipart WASM upload-and-call requests; targets the online compatible provider with the lowest projected load per processing power. |
 | GET    | `/jobs/status`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
 | GET    | `/jobs/{id}`                | Returns a job's status and its result when available; returns HTTP 404 for an unknown job.                                                       |
 | POST   | `/modules`                  | Uploads raw WASM bytes and returns their SHA-256 hash and size.                                                                                  |
 | GET    | `/modules/{hash}`           | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash.                                                           |
-| POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities.                                                                                   |
+| POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities; the broker assigns it stable synthetic processing power.                           |
 | POST   | `/providers/{id}/heartbeat` | Marks the provider online, updates its heartbeat, and renews its active work lease; returns HTTP 404 for an unknown provider.                    |
-| GET    | `/providers/{id}/work`      | Assigns the oldest queued work unit compatible with the provider, or returns `null` if no work can be assigned.                                  |
+| GET    | `/providers/{id}/work`      | Assigns compatible queued work or a ready HEFT workflow task planned for the provider, or returns `null`.                                       |
 | POST   | `/results`                  | Accepts a result containing `worker_id`, `work_id`, `job_id`, `success`, and `result`; returns HTTP 409 for an expired or mismatched assignment. |
+| POST   | `/workflows`                | Submits a DAG of jobs; the broker estimates execution costs from provider processing power and task parameters, then returns the HEFT plan.       |
 | GET    | `/ws`                       | Placeholder endpoint; WebSocket communication is not implemented.                                                                                |
 
 ## Serving the browser provider
@@ -143,3 +144,58 @@ be running to execute the call. The client website uses this combined request
 for WASM submissions. Separate `/modules` uploads remain available for reuse.
 This endpoint uses the existing numeric RPC ABI; string/JSON memory arguments
 and an `input` form field are not supported.
+
+## HEFT workflow scheduling
+
+`POST /workflows` schedules a directed acyclic graph using HEFT. Each task
+contains a regular job request. The broker builds an execution-cost estimate
+for every online compatible provider from the JSON parameter size and the
+provider's synthetic processing power (assigned at registration). These values
+are placeholders, not measurements of actual hardware performance. Each
+dependency is a precedence edge with a caller-supplied communication-cost
+estimate, using the same arbitrary time units as the generated execution costs.
+Synthetic processing power is an integer from 1 to 100 and remains stable when
+the same provider reconnects.
+
+Ordinary jobs submitted through `POST /jobs` are targeted to the compatible
+online provider with the lowest projected completion time, based on its
+processing power and already queued or running work. When all providers are
+idle, the provider with the highest processing power is selected. Providers
+that poll before the selected provider receive no work; they continue polling
+until an assignment for them is queued. Jobs submitted when no compatible
+provider is online remain available to any compatible provider.
+
+```json
+{
+  "tasks": [
+    {
+      "id": "prepare",
+      "job": {
+        "workload": "vector_add",
+        "parameters": {"a": [1, 2], "b": [3, 4]}
+      }
+    },
+    {
+      "id": "finish",
+      "job": {
+        "workload": "vector_scale",
+        "parameters": {"values": [4, 6], "scalar": 2}
+      }
+    }
+  ],
+  "dependencies": [
+    {"from": "prepare", "to": "finish", "communication_cost": 2}
+  ]
+}
+```
+
+Each task is planned across the same set of online providers that support all
+tasks in the workflow. Edges enforce execution order; tasks still receive
+their own `job.parameters` and the broker does not automatically pass one
+task's result into another. The response
+contains a `tasks` map from caller task IDs to normal job records and a
+`schedule` array with each task's selected worker, upward rank, and planned
+start/end times. Poll each returned job ID through `GET /jobs/{id}`. Tasks are
+only offered to their planned worker and are released when all predecessor
+jobs have completed. If a task exhausts its retries, dependent tasks are marked
+failed. Existing `POST /jobs` submissions remain supported.

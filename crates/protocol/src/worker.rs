@@ -54,6 +54,7 @@ pub struct WorkerInfo {
     pub hostname: String,
     #[serde(flatten)]
     pub capabilities: Capabilities,
+    pub processing_power: u64,
     pub status: WorkerStatus,
     pub last_heartbeat: u64,
 }

@@ -61,10 +61,27 @@ pub async fn complete(
                     attempt = work.attempts, "provider failed; work requeued");
                 inner.jobs.insert(job_id, JobStatus::Queued);
             }
-            scheduler::FailureDisposition::Exhausted(_) => {
+            scheduler::FailureDisposition::Exhausted { work, blocked } => {
                 tracing::warn!(%job_id, worker_id = %result.worker_id,
                     "job failed after exhausting attempts");
                 inner.jobs.insert(job_id, JobStatus::Failed(result.output));
+                for blocked_work in blocked {
+                    tracing::warn!(job_id = %blocked_work.job_id,
+                        "workflow task blocked by an exhausted dependency");
+                    inner.jobs.insert(
+                        blocked_work.job_id,
+                        JobStatus::Failed(JobResult {
+                            job_id: blocked_work.job_id,
+                            success: false,
+                            result: serde_json::json!({
+                                "error": format!(
+                                    "workflow dependency {} failed",
+                                    work.job_id
+                                )
+                            }),
+                        }),
+                    );
+                }
             }
         }
     }
@@ -90,6 +107,20 @@ pub async fn reap_expired(state: &AppState) {
                 success: false,
                 result: serde_json::json!({
                     "error": format!("work lease expired after {} attempts", work.attempts)
+                }),
+            }),
+        );
+    }
+    for work in reaped.blocked {
+        tracing::warn!(job_id = %work.job_id,
+            "workflow task blocked by an exhausted dependency");
+        inner.jobs.insert(
+            work.job_id,
+            JobStatus::Failed(JobResult {
+                job_id: work.job_id,
+                success: false,
+                result: serde_json::json!({
+                    "error": "workflow dependency failed"
                 }),
             }),
         );

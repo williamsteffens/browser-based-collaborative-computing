@@ -1,9 +1,12 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use protocol::{Capabilities, WorkUnit};
+use protocol::{
+    Capabilities, HeftDependency, HeftScheduleEntry, ProcessorExecutionTime,
+    WorkUnit,
+};
 use uuid::Uuid;
 
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
@@ -12,6 +15,11 @@ pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
 pub struct Scheduler {
     queue: VecDeque<WorkUnit>,
     in_flight: HashMap<Uuid, InFlight>,
+    target_workers: HashMap<Uuid, Uuid>,
+    estimated_durations: HashMap<Uuid, u64>,
+    task_parents: HashMap<Uuid, Vec<(Uuid, u64)>>,
+    completed_tasks: HashSet<Uuid>,
+    blocked_tasks: HashSet<Uuid>,
     lease: Duration,
     max_attempts: u32,
 }
@@ -25,11 +33,21 @@ struct InFlight {
 pub struct ReapedWork {
     pub retried: Vec<WorkUnit>,
     pub exhausted: Vec<WorkUnit>,
+    pub blocked: Vec<WorkUnit>,
 }
 
 pub enum FailureDisposition {
     Retrying(WorkUnit),
-    Exhausted(WorkUnit),
+    Exhausted {
+        work: WorkUnit,
+        blocked: Vec<WorkUnit>,
+    },
+}
+
+pub struct HeftTask {
+    pub task_id: String,
+    pub work: WorkUnit,
+    pub execution_times: Vec<ProcessorExecutionTime>,
 }
 
 impl Default for Scheduler {
@@ -50,6 +68,11 @@ impl Scheduler {
         Ok(Self {
             queue: VecDeque::new(),
             in_flight: HashMap::new(),
+            target_workers: HashMap::new(),
+            estimated_durations: HashMap::new(),
+            task_parents: HashMap::new(),
+            completed_tasks: HashSet::new(),
+            blocked_tasks: HashSet::new(),
             lease,
             max_attempts,
         })
@@ -60,7 +83,118 @@ impl Scheduler {
         self.queue.push_back(work);
     }
 
-    /// Assigns the oldest compatible work item and starts its lease.
+    /// Queues work for a selected worker and tracks its estimated runtime.
+    pub fn submit_to(
+        &mut self,
+        worker: Uuid,
+        work: WorkUnit,
+        estimated_duration: u64,
+    ) {
+        self.target_workers.insert(work.job_id, worker);
+        self.estimated_durations
+            .insert(work.job_id, estimated_duration);
+        self.queue.push_back(work);
+    }
+
+    /// Returns the estimated queued and in-flight runtime for a worker.
+    pub fn worker_load(&self, worker: Uuid) -> u64 {
+        self.queue
+            .iter()
+            .filter(|work| {
+                self.target_workers.get(&work.job_id) == Some(&worker)
+            })
+            .chain(
+                self.in_flight
+                    .values()
+                    .filter(|active| active.worker == worker)
+                    .map(|active| &active.work),
+            )
+            .map(|work| {
+                self.estimated_durations
+                    .get(&work.job_id)
+                    .copied()
+                    .unwrap_or(0)
+            })
+            .fold(0, u64::saturating_add)
+    }
+
+    /// Plans and queues a dependency graph using HEFT, returning the planned
+    /// processor and time slot for each task.
+    pub fn submit_heft(
+        &mut self,
+        tasks: Vec<HeftTask>,
+        dependencies: Vec<HeftDependency>,
+    ) -> Result<Vec<HeftScheduleEntry>, &'static str> {
+        let plan = plan_heft(&tasks, &dependencies)?;
+        if tasks.iter().any(|task| {
+            self.target_workers.contains_key(&task.work.job_id)
+                || self.completed_tasks.contains(&task.work.job_id)
+                || self
+                    .queue
+                    .iter()
+                    .any(|queued| queued.job_id == task.work.job_id)
+                || self
+                    .in_flight
+                    .values()
+                    .any(|active| active.work.job_id == task.work.job_id)
+        }) {
+            return Err("HEFT task job IDs must not already be scheduled");
+        }
+        let task_by_name: HashMap<_, _> = tasks
+            .iter()
+            .map(|task| (task.task_id.as_str(), task))
+            .collect();
+        let task_jobs: HashMap<_, _> = tasks
+            .iter()
+            .map(|task| (task.task_id.as_str(), task.work.job_id))
+            .collect();
+
+        let mut task_parents = HashMap::<Uuid, Vec<(Uuid, u64)>>::new();
+        for dependency in &dependencies {
+            let child = task_jobs[dependency.to.as_str()];
+            let parent = task_jobs[dependency.from.as_str()];
+            task_parents
+                .entry(child)
+                .or_default()
+                .push((parent, dependency.communication_cost));
+        }
+
+        for assignment in &plan {
+            self.target_workers
+                .insert(assignment.job_id, assignment.worker_id);
+            self.estimated_durations.insert(
+                assignment.job_id,
+                assignment.end_time.saturating_sub(assignment.start_time),
+            );
+            self.task_parents.insert(
+                assignment.job_id,
+                task_parents.remove(&assignment.job_id).unwrap_or_default(),
+            );
+        }
+
+        let mut rank_order: Vec<_> = plan
+            .iter()
+            .map(|assignment| {
+                (
+                    assignment.rank,
+                    assignment.job_id,
+                    task_by_name[assignment.task_id.as_str()].work.clone(),
+                )
+            })
+            .collect();
+        rank_order.sort_by(|left, right| {
+            right
+                .0
+                .total_cmp(&left.0)
+                .then_with(|| left.1.cmp(&right.1))
+        });
+        self.queue
+            .extend(rank_order.into_iter().map(|(_, _, work)| work));
+
+        Ok(plan)
+    }
+
+    /// Assigns the oldest compatible and ready work item and starts its lease.
     /// Repeated polls from an assigned worker return its current assignment.
     pub fn assign(
         &mut self,
@@ -74,10 +208,18 @@ impl Scheduler {
                 .then(|| assignment.work.clone());
         }
 
-        let position = self
-            .queue
-            .iter()
-            .position(|work| capabilities.can_run(work))?;
+        let position = self.queue.iter().position(|work| {
+            capabilities.can_run(work)
+                && self
+                    .target_workers
+                    .get(&work.job_id)
+                    .is_none_or(|target| *target == worker)
+                && self.task_parents.get(&work.job_id).is_none_or(|parents| {
+                    parents.iter().all(|(parent, _)| {
+                        self.completed_tasks.contains(parent)
+                    })
+                })
+        })?;
         let mut work = self.queue.remove(position)?;
         work.id = Uuid::new_v4();
         work.attempts += 1;
@@ -120,6 +262,19 @@ impl Scheduler {
         worker: Uuid,
         job_id: Uuid,
     ) -> Option<WorkUnit> {
+        let work = self.take_assignment(work_id, worker, job_id)?;
+        if self.task_parents.contains_key(&work.job_id) {
+            self.completed_tasks.insert(work.job_id);
+        }
+        Some(work)
+    }
+
+    fn take_assignment(
+        &mut self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<WorkUnit> {
         let assignment = self.in_flight.get(&work_id)?;
         if assignment.worker != worker
             || assignment.work.job_id != job_id
@@ -137,11 +292,12 @@ impl Scheduler {
         worker: Uuid,
         job_id: Uuid,
     ) -> Option<FailureDisposition> {
-        let mut work = self.complete(work_id, worker, job_id)?;
+        let mut work = self.take_assignment(work_id, worker, job_id)?;
         work.assigned_worker = None;
         work.lease_expires_at = None;
         if work.attempts >= self.max_attempts {
-            Some(FailureDisposition::Exhausted(work))
+            let blocked = self.block_dependents(work.job_id);
+            Some(FailureDisposition::Exhausted { work, blocked })
         } else {
             self.queue.push_front(work.clone());
             Some(FailureDisposition::Retrying(work))
@@ -162,6 +318,7 @@ impl Scheduler {
         let mut reaped = ReapedWork {
             retried: Vec::new(),
             exhausted: Vec::new(),
+            blocked: Vec::new(),
         };
         for (id, _) in expired {
             let Some(mut work) =
@@ -172,6 +329,7 @@ impl Scheduler {
             work.assigned_worker = None;
             work.lease_expires_at = None;
             if work.attempts >= self.max_attempts {
+                reaped.blocked.extend(self.block_dependents(work.job_id));
                 reaped.exhausted.push(work);
             } else {
                 self.queue.push_front(work.clone());
@@ -180,6 +338,208 @@ impl Scheduler {
         }
         reaped
     }
+
+    fn block_dependents(&mut self, task_id: Uuid) -> Vec<WorkUnit> {
+        let mut blocked = Vec::new();
+        let mut frontier = vec![task_id];
+        while let Some(parent) = frontier.pop() {
+            let children: Vec<_> = self
+                .task_parents
+                .iter()
+                .filter(|(_, parents)| {
+                    parents.iter().any(|(dependency, _)| *dependency == parent)
+                })
+                .map(|(child, _)| *child)
+                .collect();
+            for child in children {
+                if !self.blocked_tasks.insert(child) {
+                    continue;
+                }
+                if let Some(position) =
+                    self.queue.iter().position(|work| work.job_id == child)
+                    && let Some(work) = self.queue.remove(position)
+                {
+                    blocked.push(work);
+                }
+                frontier.push(child);
+            }
+        }
+        blocked
+    }
+}
+
+fn plan_heft(
+    tasks: &[HeftTask],
+    dependencies: &[HeftDependency],
+) -> Result<Vec<HeftScheduleEntry>, &'static str> {
+    if tasks.is_empty() {
+        return Err("HEFT workflow must contain at least one task");
+    }
+
+    let mut task_indices = HashMap::new();
+    let mut job_ids = HashSet::new();
+    let mut processor_ids = None;
+    for (index, task) in tasks.iter().enumerate() {
+        if task.task_id.trim().is_empty()
+            || task_indices.insert(task.task_id.as_str(), index).is_some()
+        {
+            return Err("HEFT task IDs must be nonempty and unique");
+        }
+        if !job_ids.insert(task.work.job_id) {
+            return Err("HEFT task job IDs must be unique");
+        }
+        if task.execution_times.is_empty() {
+            return Err(
+                "every HEFT task needs execution times for each processor",
+            );
+        }
+        let mut task_processors = HashSet::new();
+        for cost in &task.execution_times {
+            if cost.duration == 0 || !task_processors.insert(cost.worker_id) {
+                return Err(
+                    "HEFT execution times must be positive and unique per processor",
+                );
+            }
+        }
+        if processor_ids
+            .as_ref()
+            .is_some_and(|expected| *expected != task_processors)
+        {
+            return Err(
+                "every HEFT task must have costs for the same processors",
+            );
+        }
+        processor_ids = Some(task_processors);
+    }
+
+    let mut processor_ids: Vec<_> =
+        processor_ids.unwrap_or_default().into_iter().collect();
+    processor_ids.sort_unstable();
+    let mut edges = vec![Vec::<(usize, u64)>::new(); tasks.len()];
+    let mut parents = vec![Vec::<(usize, u64)>::new(); tasks.len()];
+    let mut edge_set = HashSet::new();
+    for dependency in dependencies {
+        let Some(&from) = task_indices.get(dependency.from.as_str()) else {
+            return Err("HEFT dependency references an unknown parent task");
+        };
+        let Some(&to) = task_indices.get(dependency.to.as_str()) else {
+            return Err("HEFT dependency references an unknown child task");
+        };
+        if from == to || !edge_set.insert((from, to)) {
+            return Err(
+                "HEFT dependencies must not be self-referential or duplicated",
+            );
+        }
+        edges[from].push((to, dependency.communication_cost));
+        parents[to].push((from, dependency.communication_cost));
+    }
+
+    let mut indegrees: Vec<_> = parents.iter().map(Vec::len).collect();
+    let mut ready: VecDeque<_> = indegrees
+        .iter()
+        .enumerate()
+        .filter_map(|(index, degree)| (*degree == 0).then_some(index))
+        .collect();
+    let mut topological = Vec::with_capacity(tasks.len());
+    while let Some(task) = ready.pop_front() {
+        topological.push(task);
+        for (child, _) in &edges[task] {
+            indegrees[*child] -= 1;
+            if indegrees[*child] == 0 {
+                ready.push_back(*child);
+            }
+        }
+    }
+    if topological.len() != tasks.len() {
+        return Err("HEFT dependencies must form a directed acyclic graph");
+    }
+
+    let execution_cost = |task_index: usize, worker_id: Uuid| {
+        tasks[task_index]
+            .execution_times
+            .iter()
+            .find(|cost| cost.worker_id == worker_id)
+            .map(|cost| cost.duration)
+            .expect("validated processor execution time")
+    };
+    let mut ranks = vec![0.0_f64; tasks.len()];
+    for &task_index in topological.iter().rev() {
+        let average_cost = processor_ids
+            .iter()
+            .map(|worker_id| execution_cost(task_index, *worker_id) as f64)
+            .sum::<f64>()
+            / processor_ids.len() as f64;
+        let max_successor = edges[task_index]
+            .iter()
+            .map(|(child, communication)| *communication as f64 + ranks[*child])
+            .fold(0.0_f64, f64::max);
+        ranks[task_index] = average_cost + max_successor;
+    }
+
+    let mut priority: Vec<_> = (0..tasks.len()).collect();
+    priority.sort_by(|left, right| {
+        ranks[*right]
+            .total_cmp(&ranks[*left])
+            .then_with(|| tasks[*left].task_id.cmp(&tasks[*right].task_id))
+    });
+
+    let mut processor_slots = HashMap::<Uuid, Vec<(u64, u64)>>::new();
+    let mut placements = vec![None::<(Uuid, u64, u64)>; tasks.len()];
+    let mut schedule = Vec::with_capacity(tasks.len());
+    for task_index in priority {
+        let mut best: Option<(u64, Uuid, u64)> = None;
+        for worker_id in &processor_ids {
+            let earliest_start = parents[task_index]
+                .iter()
+                .map(|(parent, communication)| {
+                    let (parent_worker, parent_end, _) =
+                        placements[*parent].expect("parent ranks before child");
+                    parent_end.saturating_add(if parent_worker == *worker_id {
+                        0
+                    } else {
+                        *communication
+                    })
+                })
+                .max()
+                .unwrap_or(0);
+            let duration = execution_cost(task_index, *worker_id);
+            let slots = processor_slots.entry(*worker_id).or_default();
+            let mut start = earliest_start;
+            for (slot_start, slot_end) in slots.iter().copied() {
+                if start.saturating_add(duration) <= slot_start {
+                    break;
+                }
+                if start < slot_end
+                    && start.saturating_add(duration) > slot_start
+                {
+                    start = slot_end;
+                }
+            }
+            let finish = start.saturating_add(duration);
+            if best.is_none_or(|(best_finish, best_worker, _)| {
+                finish < best_finish
+                    || (finish == best_finish && *worker_id < best_worker)
+            }) {
+                best = Some((finish, *worker_id, start));
+            }
+        }
+
+        let (finish, worker_id, start) =
+            best.expect("workflow has at least one processor");
+        let slots = processor_slots.entry(worker_id).or_default();
+        slots.push((start, finish));
+        slots.sort_unstable();
+        placements[task_index] = Some((worker_id, finish, start));
+        schedule.push(HeftScheduleEntry {
+            task_id: tasks[task_index].task_id.clone(),
+            job_id: tasks[task_index].work.job_id,
+            worker_id,
+            rank: ranks[task_index],
+            start_time: start,
+            end_time: finish,
+        });
+    }
+    Ok(schedule)
 }
 
 fn unix_seconds() -> u64 {
@@ -218,6 +578,20 @@ mod tests {
         }
     }
 
+    fn heft_task(task_id: &str, worker_costs: &[(Uuid, u64)]) -> HeftTask {
+        HeftTask {
+            task_id: task_id.to_owned(),
+            work: work(None),
+            execution_times: worker_costs
+                .iter()
+                .map(|(worker_id, duration)| ProcessorExecutionTime {
+                    worker_id: *worker_id,
+                    duration: *duration,
+                })
+                .collect(),
+        }
+    }
+
     #[test]
     fn rejects_zero_max_attempts() {
         assert!(Scheduler::new(Duration::from_secs(30), 0).is_err());
@@ -237,6 +611,118 @@ mod tests {
 
         assert_eq!(assigned.job_id, built_in.job_id);
         assert_eq!(scheduler.queue.front().unwrap().job_id, wasm.job_id);
+    }
+
+    #[test]
+    fn heft_plans_critical_path_and_waits_for_dependencies() {
+        let first_worker = Uuid::new_v4();
+        let second_worker = Uuid::new_v4();
+        let first =
+            heft_task("first", &[(first_worker, 2), (second_worker, 10)]);
+        let second =
+            heft_task("second", &[(first_worker, 10), (second_worker, 2)]);
+        let first_job = first.work.job_id;
+        let second_job = second.work.job_id;
+        let dependency = HeftDependency {
+            from: "first".into(),
+            to: "second".into(),
+            communication_cost: 1,
+        };
+        let mut scheduler = Scheduler::default();
+
+        let schedule = scheduler
+            .submit_heft(vec![first, second], vec![dependency])
+            .unwrap();
+
+        assert_eq!(schedule[0].task_id, "first");
+        assert_eq!(schedule[0].job_id, first_job);
+        assert_eq!(schedule[0].worker_id, first_worker);
+        assert_eq!(schedule[0].start_time, 0);
+        assert_eq!(schedule[0].end_time, 2);
+        assert_eq!(schedule[1].job_id, second_job);
+        assert_eq!(schedule[1].worker_id, second_worker);
+        assert_eq!(schedule[1].start_time, 3);
+        assert_eq!(schedule[1].end_time, 5);
+
+        assert!(
+            scheduler
+                .assign(second_worker, &capabilities(false))
+                .is_none()
+        );
+        let assigned = scheduler
+            .assign(first_worker, &capabilities(false))
+            .unwrap();
+        scheduler
+            .complete(assigned.id, first_worker, first_job)
+            .unwrap();
+        assert_eq!(
+            scheduler
+                .assign(second_worker, &capabilities(false))
+                .unwrap()
+                .job_id,
+            second_job
+        );
+    }
+
+    #[test]
+    fn exhausted_heft_task_blocks_its_dependents() {
+        let worker = Uuid::new_v4();
+        let first = heft_task("first", &[(worker, 1)]);
+        let second = heft_task("second", &[(worker, 1)]);
+        let second_job = second.work.job_id;
+        let mut scheduler = Scheduler::new(Duration::from_secs(30), 1).unwrap();
+        scheduler
+            .submit_heft(
+                vec![first, second],
+                vec![HeftDependency {
+                    from: "first".into(),
+                    to: "second".into(),
+                    communication_cost: 0,
+                }],
+            )
+            .unwrap();
+
+        let assigned = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let FailureDisposition::Exhausted { blocked, .. } = scheduler
+            .fail(assigned.id, worker, assigned.job_id)
+            .unwrap()
+        else {
+            panic!("task should exhaust after one attempt");
+        };
+
+        assert_eq!(blocked.len(), 1);
+        assert_eq!(blocked[0].job_id, second_job);
+        assert!(scheduler.assign(worker, &capabilities(false)).is_none());
+    }
+
+    #[test]
+    fn rejects_cyclic_heft_workflows_without_queueing_tasks() {
+        let worker = Uuid::new_v4();
+        let mut scheduler = Scheduler::default();
+
+        assert!(
+            scheduler
+                .submit_heft(
+                    vec![
+                        heft_task("first", &[(worker, 1)]),
+                        heft_task("second", &[(worker, 1)]),
+                    ],
+                    vec![
+                        HeftDependency {
+                            from: "first".into(),
+                            to: "second".into(),
+                            communication_cost: 0,
+                        },
+                        HeftDependency {
+                            from: "second".into(),
+                            to: "first".into(),
+                            communication_cost: 0,
+                        },
+                    ],
+                )
+                .is_err()
+        );
+        assert!(scheduler.assign(worker, &capabilities(false)).is_none());
     }
 
     #[test]
@@ -274,7 +760,7 @@ mod tests {
         assert_eq!(second.job_id, job_id);
         assert!(matches!(
             scheduler.fail(second.id, worker, second.job_id),
-            Some(FailureDisposition::Exhausted(_))
+            Some(FailureDisposition::Exhausted { .. })
         ));
     }
 
