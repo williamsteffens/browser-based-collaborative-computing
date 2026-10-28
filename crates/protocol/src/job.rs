@@ -1,33 +1,21 @@
 //! Job submission, status, and results.
-
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-use crate::{wasm::RpcCall, workload::Workload};
+use crate::{Execution, ExecutionLimits, Outcome};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub id: Uuid,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub module_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workload: Option<Workload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rpc: Option<RpcCall>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parameters: Option<serde_json::Value>,
+    pub execution: Execution,
+    pub limits: ExecutionLimits,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobRequest {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub module_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workload: Option<Workload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rpc: Option<RpcCall>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parameters: Option<serde_json::Value>,
+    pub execution: Execution,
+    #[serde(default)]
+    pub limits: ExecutionLimits,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -41,6 +29,5 @@ pub enum JobStatus {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct JobResult {
     pub job_id: Uuid,
-    pub success: bool,
-    pub result: serde_json::Value,
+    pub outcome: Outcome,
 }

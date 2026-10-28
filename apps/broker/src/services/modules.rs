@@ -1,7 +1,7 @@
 //! In-memory WASM binaries addressed by their SHA-256 hash.
 use super::ServiceError;
 use crate::state::AppState;
-use protocol::WasmModule;
+use protocol::{WasmModule, wasm::WasmFormat};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ pub async fn store(
 ) -> Result<WasmModule, ServiceError> {
     if bytes.len() > MAX_MODULE_SIZE || !is_wasm_binary(bytes) {
         return Err(ServiceError::InvalidRequest(
-            "expected a WASM v1 binary up to 16 MiB",
+            "expected a core WASM module or component up to 16 MiB",
         ));
     }
     // The execution runtime performs full compilation and import validation.
@@ -29,11 +29,17 @@ pub async fn store(
     Ok(WasmModule {
         hash,
         size: bytes.len(),
+        format: if bytes.starts_with(b"\0asm\x01\0\0\0") {
+            WasmFormat::CoreModule
+        } else {
+            WasmFormat::Component
+        },
     })
 }
 
 pub fn is_wasm_binary(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\0asm\x01\0\0\0")
+        || bytes.starts_with(b"\0asm\x0d\0\x01\0")
 }
 
 pub async fn get(state: &AppState, hash: &str) -> Option<Arc<[u8]>> {

@@ -19,6 +19,10 @@ pub struct Capabilities {
     pub supports_wasm: bool,
     #[serde(default = "default_supports_builtins")]
     pub supports_builtins: bool,
+    #[serde(default)]
+    pub wasi_versions: Vec<crate::WasiVersion>,
+    #[serde(default)]
+    pub limits: crate::ExecutionLimits,
 }
 
 impl Default for Capabilities {
@@ -26,17 +30,26 @@ impl Default for Capabilities {
         Self {
             supports_wasm: default_supports_wasm(),
             supports_builtins: default_supports_builtins(),
+            wasi_versions: Vec::new(),
+            limits: crate::ExecutionLimits::default(),
         }
     }
 }
 
 impl Capabilities {
     pub fn can_run(&self, work: &WorkUnit) -> bool {
-        if work.module_hash.is_some() {
-            self.supports_wasm
-        } else {
-            self.supports_builtins
-        }
+        let supported = match &work.execution {
+            crate::Execution::WasiCommand { wasi_version, .. } => {
+                self.wasi_versions.contains(wasi_version)
+            }
+            crate::Execution::NumericRpc { .. } => self.supports_wasm,
+            crate::Execution::Builtin { .. } => self.supports_builtins,
+        };
+        supported && work.limits.valid()
+            && work.limits.memory_bytes <= self.limits.memory_bytes
+            && work.limits.timeout_ms <= self.limits.timeout_ms
+            && work.limits.stdout_bytes <= self.limits.stdout_bytes
+            && work.limits.stderr_bytes <= self.limits.stderr_bytes
     }
 }
 

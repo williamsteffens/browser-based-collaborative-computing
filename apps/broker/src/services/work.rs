@@ -39,16 +39,45 @@ pub async fn complete(
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
-    if result.output.success {
+    let assignment = inner.scheduler.assignment(result.work_id, result.worker_id)
+        .ok_or(ServiceError::Conflict)?.clone();
+    if matches!(assignment.execution, protocol::Execution::WasiCommand { .. })
+        && matches!(result.output.outcome, protocol::Outcome::Value { .. })
+    {
+        return Err(ServiceError::InvalidRequest("expected command outcome"));
+    }
+    if let protocol::Outcome::Exited { stdout, stderr, .. } =
+        &result.output.outcome
+    {
+        if !matches!(assignment.execution, protocol::Execution::WasiCommand { .. }) {
+            return Err(ServiceError::InvalidRequest("unexpected command result"));
+        }
+        for (blob, limit) in [(stdout, assignment.limits.stdout_bytes),
+            (stderr, assignment.limits.stderr_bytes)]
+        {
+            if blob.size > limit || !inner.output_blobs.contains(&(
+                result.work_id, result.worker_id, blob.blob_id.clone(),
+            )) || inner.blobs.get(&blob.blob_id)
+                .is_none_or(|bytes| bytes.len() as u64 != blob.size)
+            {
+                return Err(ServiceError::InvalidRequest("invalid output blob"));
+            }
+        }
+    }
+    if !result.output.outcome.retryable() {
         // Accept results only from the worker holding the unexpired assignment.
         inner
             .scheduler
             .complete(result.work_id, result.worker_id, job_id)
             .ok_or(ServiceError::Conflict)?;
-        tracing::info!(%job_id, worker_id = %result.worker_id, "job completed");
-        inner
-            .jobs
-            .insert(job_id, JobStatus::Completed(result.output));
+        tracing::info!(%job_id, worker_id = %result.worker_id, "job execution finished");
+        let status = if result.output.outcome.successful() {
+            JobStatus::Completed(result.output)
+        } else {
+            JobStatus::Failed(result.output)
+        };
+        inner.jobs.insert(job_id, status);
+        inner.output_blobs.retain(|(id, _, _)| *id != result.work_id);
     } else {
         // Failed results are retried until the scheduler's attempt limit is reached.
         match inner
@@ -87,10 +116,10 @@ pub async fn reap_expired(state: &AppState) {
             work.job_id,
             JobStatus::Failed(JobResult {
                 job_id: work.job_id,
-                success: false,
-                result: serde_json::json!({
-                    "error": format!("work lease expired after {} attempts", work.attempts)
-                }),
+                outcome: protocol::Outcome::HostError {
+                    message: format!("lease expired after {} attempts", work.attempts),
+                    retryable: false,
+                },
             }),
         );
     }
@@ -128,10 +157,11 @@ mod tests {
         WorkUnit {
             id: Uuid::new_v4(),
             job_id,
-            module_hash: None,
-            workload: None,
-            rpc: None,
-            parameters: None,
+            execution: protocol::Execution::Builtin {
+                workload: protocol::Workload::VectorAdd,
+                parameters: serde_json::json!({}),
+            },
+            limits: protocol::ExecutionLimits::default(),
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
@@ -144,8 +174,9 @@ mod tests {
             work_id: work.id,
             output: JobResult {
                 job_id: work.job_id,
-                success: false,
-                result: serde_json::json!({"error": "test failure"}),
+                outcome: protocol::Outcome::HostError {
+                    message: "test failure".into(), retryable: true,
+                },
             },
         }
     }

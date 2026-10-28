@@ -103,8 +103,10 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
         app.clone(),
         "/jobs",
         json!({
-            "workload": "vector_add",
-            "parameters": {"a": [1], "b": [2]},
+            "execution": {
+                "kind": "builtin", "workload": "vector_add",
+                "parameters": {"a": [1], "b": [2]},
+            },
         }),
     )
     .await;
@@ -143,8 +145,10 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
         app.clone(),
         "/jobs",
         json!({
-            "module_hash": module["hash"],
-            "rpc": {"function": "add", "arguments": [2, 3]},
+            "execution": {
+                "kind": "numeric_rpc", "module_hash": module["hash"],
+                "rpc": {"function": "add", "arguments": [2, 3]},
+            },
         }),
     )
     .await;
@@ -162,7 +166,7 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
         .unwrap();
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let work: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(work["module_hash"], module["hash"]);
+    assert_eq!(work["execution"]["module_hash"], module["hash"]);
     let response = post_json(
         app.clone(),
         "/results",
@@ -170,10 +174,83 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
             "worker_id": worker_id,
             "work_id": work["id"],
             "job_id": work["job_id"],
-            "success": true,
-            "result": 5,
+            "outcome": {"kind": "value", "value": 5},
         }),
     )
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
+}
+
+async fn response_json(response: axum::response::Response) -> serde_json::Value {
+    let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
+    use serde_json::json;
+    let app = server::router(AppState::default());
+    let worker = uuid::Uuid::new_v4();
+    let registered = post_json(app.clone(), "/providers/register", json!({
+        "worker_id": worker, "hostname": "wasi", "wasi_versions": ["preview2"],
+    })).await;
+    assert_eq!(registered.status(), StatusCode::OK);
+    let module = app.clone().oneshot(Request::builder().method("POST")
+        .uri("/modules").body(Body::from(&b"\0asm\x0d\0\x01\0"[..]))
+        .unwrap()).await.unwrap();
+    assert_eq!(module.status(), StatusCode::CREATED);
+    let module = response_json(module).await;
+    let upload = app.clone().oneshot(Request::builder().method("POST")
+        .uri("/blobs").body(Body::from("10 23\n"))
+        .unwrap()).await.unwrap();
+    let input = response_json(upload).await;
+    let job = post_json(app.clone(), "/jobs", json!({
+        "execution": {"kind": "wasi_command", "module_hash": module["hash"],
+            "wasi_version": "preview2", "stdin": input, "args": []},
+    })).await;
+    assert_eq!(job.status(), StatusCode::CREATED);
+    let job = response_json(job).await;
+    let claim = app.clone().oneshot(Request::builder()
+        .uri(format!("/providers/{worker}/work"))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    let work = response_json(claim).await;
+    let work_id = work["id"].as_str().unwrap();
+    let mut blobs = Vec::new();
+    for (stream, data) in [("stdout", ""), ("stderr", "bad input\n")] {
+        let uploaded = app.clone().oneshot(Request::builder().method("POST")
+            .uri(format!("/providers/{worker}/work/{work_id}/outputs/{stream}"))
+            .body(Body::from(data)).unwrap()).await.unwrap();
+        assert_eq!(uploaded.status(), StatusCode::CREATED);
+        blobs.push(response_json(uploaded).await);
+    }
+    let mut result = json!({
+        "worker_id": worker, "work_id": work["id"], "job_id": job["id"],
+        "outcome": {"kind": "exited", "exit_code": 1,
+            "stdout": blobs[0], "stderr": blobs[1]},
+    });
+    result["outcome"]["stdout"] = input;
+    let invalid = post_json(app.clone(), "/results", result.clone()).await;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    result["outcome"]["stdout"] = blobs[0].clone();
+    let accepted = post_json(app.clone(), "/results", result.clone()).await;
+    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+    let repeated = post_json(app.clone(), "/results", result).await;
+    assert_eq!(repeated.status(), StatusCode::CONFLICT);
+    let status = app.oneshot(Request::builder()
+        .uri(format!("/jobs/{}", job["id"].as_str().unwrap()))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response_json(status).await["Failed"]["outcome"]["exit_code"], 1);
+}
+
+#[tokio::test]
+async fn jobs_reject_legacy_shapes_and_invalid_limits() {
+    use serde_json::json;
+    let app = server::router(AppState::default());
+    assert_eq!(post_json(app.clone(), "/jobs", json!({
+        "workload": "vector_add", "parameters": {},
+    })).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(post_json(app, "/jobs", json!({
+        "execution": {"kind": "builtin", "workload": "vector_add",
+            "parameters": {}}, "limits": {"timeout_ms": 0},
+    })).await.status(), StatusCode::BAD_REQUEST);
 }

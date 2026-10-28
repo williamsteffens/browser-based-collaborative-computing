@@ -1,7 +1,7 @@
-//! Job validation and atomic creation of queued work.
-
+//! Validate execution contracts and atomically enqueue compatible work.
+use super::ServiceError;
 use crate::state::AppState;
-use protocol::{Job, JobRequest, JobStatus, WorkUnit};
+use protocol::{Execution, Job, JobRequest, JobStatus, WorkUnit};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -13,71 +13,60 @@ pub async fn get(state: &AppState, id: Uuid) -> Option<JobStatus> {
     state.inner.read().await.jobs.get(&id).cloned()
 }
 
-use super::ServiceError;
-
 pub async fn submit(
     state: &AppState,
     request: JobRequest,
 ) -> Result<Job, ServiceError> {
-    validate_submission(&request)?;
-
-    // Validate module availability and enqueue under the same lock.
+    if !request.limits.valid() {
+        return Err(ServiceError::InvalidRequest("invalid execution limits"));
+    }
     let mut inner = state.inner.write().await;
-    if let Some(hash) = &request.module_hash
-        && !inner.modules.contains_key(hash)
-    {
-        return Err(ServiceError::InvalidRequest(
-            "upload the referenced WASM module first",
-        ));
-    }
-
-    let job = Job {
-        id: Uuid::new_v4(),
-        module_hash: request.module_hash,
-        workload: request.workload,
-        rpc: request.rpc,
-        parameters: request.parameters,
-    };
-
-    let work = WorkUnit {
-        id: Uuid::new_v4(),
-        job_id: job.id,
-        module_hash: job.module_hash.clone(),
-        workload: job.workload,
-        rpc: job.rpc.clone(),
-        parameters: job.parameters.clone(),
-        assigned_worker: None,
-        lease_expires_at: None,
-        attempts: 0,
-    };
-
-    inner.jobs.insert(job.id, JobStatus::Queued);
-    // POST /jobs queues work for a compatible provider to claim.
-    inner.scheduler.submit(work);
-    tracing::info!(job_id = %job.id, workload = ?job.workload, module_hash = ?job.module_hash,
-        "job queued");
-    Ok(job)
-}
-
-/// A job is either a built-in workload or a module invocation, never both.
-fn validate_submission(request: &JobRequest) -> Result<(), ServiceError> {
-    match (&request.workload, &request.module_hash, &request.rpc) {
-        (Some(_), None, None) => Ok(()),
-        (None, Some(hash), Some(rpc)) => {
-            if hash.trim().is_empty() {
-                return Err(ServiceError::InvalidRequest(
-                    "module_hash must not be empty",
-                ));
-            }
-            if rpc.function.trim().is_empty() {
-                return Err(ServiceError::InvalidRequest(
-                    "rpc.function must not be empty",
-                ));
-            }
-            Ok(())
+    if let Some(hash) = request.execution.module_hash() {
+        let module = inner.modules.get(hash).ok_or(
+            ServiceError::InvalidRequest("upload the module first"),
+        )?;
+        let component = module.starts_with(b"\0asm\x0d\0\x01\0");
+        let needs_component = matches!(
+            request.execution, Execution::WasiCommand { .. }
+        );
+        if component != needs_component {
+            return Err(ServiceError::InvalidRequest(
+                "module format does not match the execution kind",
+            ));
         }
-        _ => Err(ServiceError::InvalidRequest(
-            "specify either workload, or module_hash and rpc; do not mix them",
-        )),
     }
+    match &request.execution {
+        Execution::WasiCommand { args, stdin, .. } => {
+            if args.len() > 128 || args.iter().any(|arg| arg.contains('\0'))
+                || args.iter().map(String::len).sum::<usize>() > 32_768
+            {
+                return Err(ServiceError::InvalidRequest("invalid arguments"));
+            }
+            if let Some(input) = stdin {
+                let bytes = inner.blobs.get(&input.blob_id).ok_or(
+                    ServiceError::InvalidRequest("upload stdin first"),
+                )?;
+                if bytes.len() as u64 != input.size {
+                    return Err(ServiceError::InvalidRequest(
+                        "stdin size does not match stored bytes",
+                    ));
+                }
+            }
+        }
+        Execution::NumericRpc { rpc, .. } if rpc.function.trim().is_empty() => {
+            return Err(ServiceError::InvalidRequest("empty RPC function"));
+        }
+        _ => {}
+    }
+    let job = Job {
+        id: Uuid::new_v4(), execution: request.execution,
+        limits: request.limits,
+    };
+    inner.scheduler.submit(WorkUnit {
+        id: Uuid::new_v4(), job_id: job.id,
+        execution: job.execution.clone(), limits: job.limits.clone(),
+        assigned_worker: None, lease_expires_at: None, attempts: 0,
+    });
+    inner.jobs.insert(job.id, JobStatus::Queued);
+    Ok(job)
 }

@@ -96,6 +96,12 @@ impl Scheduler {
         Some(work)
     }
 
+    pub fn assignment(&self, id: Uuid, worker: Uuid) -> Option<&WorkUnit> {
+        self.in_flight.get(&id).filter(|item| {
+            item.worker == worker && item.expires_at > Instant::now()
+        }).map(|item| &item.work)
+    }
+
     /// Renews all active assignments belonging to this worker.
     pub fn heartbeat(&mut self, worker: Uuid) -> bool {
         let now = Instant::now();
@@ -198,10 +204,19 @@ mod tests {
         WorkUnit {
             id: Uuid::new_v4(),
             job_id: Uuid::new_v4(),
-            module_hash: module_hash.map(str::to_owned),
-            workload: None,
-            rpc: None,
-            parameters: None,
+            execution: match module_hash {
+                Some(hash) => protocol::Execution::NumericRpc {
+                    module_hash: hash.into(),
+                    rpc: protocol::RpcCall {
+                        function: "run".into(), arguments: vec![],
+                    },
+                },
+                None => protocol::Execution::Builtin {
+                    workload: protocol::Workload::VectorAdd,
+                    parameters: Default::default(),
+                },
+            },
+            limits: protocol::ExecutionLimits::default(),
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
@@ -215,6 +230,7 @@ mod tests {
         Capabilities {
             supports_wasm,
             supports_builtins,
+            ..Capabilities::default()
         }
     }
 

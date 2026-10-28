@@ -12,6 +12,8 @@ pub struct AppState {
 
 #[derive(Default)]
 pub(crate) struct BrokerState {
+    pub blobs: HashMap<String, Arc<[u8]>>,
+    pub output_blobs: std::collections::HashSet<(Uuid, Uuid, String)>,
     pub modules: HashMap<String, Arc<[u8]>>,
     pub jobs: HashMap<Uuid, JobStatus>,
     pub scheduler: Scheduler,

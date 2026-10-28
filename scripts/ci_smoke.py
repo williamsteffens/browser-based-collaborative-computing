@@ -48,8 +48,11 @@ def verify_job(base, processes):
 
     wait_until(healthy, processes)
     job = request_json(base, "/jobs", {
-        "workload": "vector_add",
-        "parameters": {"a": [1, -2, 0.5], "b": [4, 2, 1.25]},
+        "execution": {
+            "kind": "builtin",
+            "workload": "vector_add",
+            "parameters": {"a": [1, -2, 0.5], "b": [4, 2, 1.25]},
+        },
     })
 
     def completed():
@@ -61,11 +64,51 @@ def verify_job(base, processes):
         return None
 
     output = wait_until(completed, processes)
-    if not output["success"] or output["result"] != {
+    if output["outcome"]["kind"] != "value" or output["outcome"]["value"] != {
         "values": [5.0, 0.0, 1.75],
     }:
         raise RuntimeError(f"unexpected result: {output}")
     print("Broker/provider smoke test passed")
+
+
+def verify_wasi_job(base, processes, module_path):
+    """Check binary stdin/stdout and a terminal command failure."""
+    def upload(path, data):
+        message = urllib.request.Request(
+            base + path, data=data,
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        with urllib.request.urlopen(message, timeout=10) as response:
+            return json.load(response)
+
+    module = upload("/modules", module_path.read_bytes())
+    for data, expected in [(b"10 23\n", b"33\n"), (b"invalid", None)]:
+        stdin = upload("/blobs", data)
+        job = request_json(base, "/jobs", {
+            "execution": {
+                "kind": "wasi_command", "wasi_version": "preview2",
+                "module_hash": module["hash"], "args": [], "stdin": stdin,
+            },
+        })
+
+        def finished():
+            status = request_json(base, f"/jobs/{job['id']}")
+            if isinstance(status, dict):
+                return status.get("Completed", status.get("Failed"))
+            return None
+
+        output = wait_until(finished, processes, timeout=60)
+        outcome = output["outcome"]
+        if outcome["kind"] != "exited":
+            raise RuntimeError(f"unexpected command outcome: {outcome}")
+        path = f"/blobs/{outcome['stdout']['blob_id']}"
+        with urllib.request.urlopen(base + path, timeout=10) as response:
+            stdout = response.read()
+        if expected is not None:
+            assert outcome["exit_code"] == 0 and stdout == expected
+        else:
+            assert outcome["exit_code"] != 0 and stdout == b""
+    print("WASI command stdin/stdout smoke test passed")
 
 
 def main():
@@ -74,9 +117,13 @@ def main():
         "--broker-url",
         help="Test an existing broker/provider stack instead of starting one",
     )
+    parser.add_argument("--wasi-module", type=Path)
     args = parser.parse_args()
     if args.broker_url:
-        verify_job(args.broker_url.rstrip("/"), [])
+        base = args.broker_url.rstrip("/")
+        verify_job(base, [])
+        if args.wasi_module:
+            verify_wasi_job(base, [], args.wasi_module)
         return
 
     root = Path(__file__).resolve().parents[1]
@@ -123,6 +170,8 @@ def main():
                 cwd=root,
             ))
             verify_job(base, processes)
+            if args.wasi_module:
+                verify_wasi_job(base, processes, args.wasi_module)
         finally:
             # Reap children even when readiness, execution, or assertions fail.
             for process in processes:

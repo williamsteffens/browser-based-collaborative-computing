@@ -1,7 +1,7 @@
 //! HTTP endpoints for job submission and WASM module storage.
 
 use crate::{
-    services::{job, modules},
+    services::{blobs, job, modules},
     state::AppState,
 };
 use axum::{
@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use protocol::{Job, JobRequest, JobStatus, WasmModule};
+use protocol::{BlobRef, Job, JobRequest, JobStatus, WasmModule};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -24,6 +24,16 @@ pub fn router() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(modules::MAX_MODULE_SIZE)),
         )
         .route("/modules/{hash}", get(download_module))
+        .route("/blobs", post(upload_blob).layer(
+            DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE),
+        ))
+        .route("/blobs/{id}", get(download_blob))
+        .route(
+            "/providers/{worker}/work/{work}/outputs/{stream}",
+            post(upload_output).layer(
+                DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE),
+            ),
+        )
         .route("/jobs", post(submit_job))
         .route("/jobs/status", get(list_jobs))
         .route("/jobs/{id}", get(get_job))
@@ -76,4 +86,56 @@ async fn download_module(
         }
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+async fn upload_blob(
+    State(state): State<AppState>, bytes: Bytes,
+) -> Result<(StatusCode, Json<BlobRef>), (StatusCode, String)> {
+    blobs::store(&state, &bytes).await
+        .map(|blob| (StatusCode::CREATED, Json(blob)))
+        .map_err(super::routes::service_error)
+}
+
+async fn download_blob(
+    State(state): State<AppState>, Path(id): Path<String>,
+) -> Response {
+    match blobs::get(&state, &id).await {
+        Some(bytes) => (
+            [(header::CONTENT_TYPE, "application/octet-stream")],
+            bytes.to_vec(),
+        ).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn upload_output(
+    State(state): State<AppState>,
+    Path((worker, work, stream)): Path<(Uuid, Uuid, String)>,
+    bytes: Bytes,
+) -> Result<(StatusCode, Json<BlobRef>), (StatusCode, String)> {
+    let limit = {
+        let inner = state.inner.read().await;
+        let assignment = inner.scheduler.assignment(work, worker)
+            .ok_or_else(|| super::routes::service_error(
+                crate::services::ServiceError::Conflict,
+            ))?;
+        match stream.as_str() {
+            "stdout" => assignment.limits.stdout_bytes,
+            "stderr" => assignment.limits.stderr_bytes,
+            _ => return Err((StatusCode::BAD_REQUEST, "unknown stream".into())),
+        }
+    };
+    if bytes.len() as u64 > limit {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "output limit".into()));
+    }
+    let blob = blobs::store(&state, &bytes).await
+        .map_err(super::routes::service_error)?;
+    let mut inner = state.inner.write().await;
+    if inner.scheduler.assignment(work, worker).is_none() {
+        return Err(super::routes::service_error(
+            crate::services::ServiceError::Conflict,
+        ));
+    }
+    inner.output_blobs.insert((work, worker, blob.blob_id.clone()));
+    Ok((StatusCode::CREATED, Json(blob)))
 }

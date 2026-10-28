@@ -10,5 +10,9 @@
     "devDependencies": {
         "typescript": "~5.9.3",
         "vite": "~7.3.6"
+    },
+    "dependencies": {
+        "@bytecodealliance/jco-transpile": "^0.20.0",
+        "@bytecodealliance/preview2-shim": "^0.30.0"
     }
 }

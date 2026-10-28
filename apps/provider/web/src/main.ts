@@ -1,5 +1,6 @@
 import "./style.css";
-import type { WorkResult, WorkUnit } from "./protocol";
+import { successful } from "./protocol";
+import type { WorkResult, WorkUnit, Outcome } from "./protocol";
 
 const element = (id: string) => document.getElementById(id)!;
 const start_button = element("start") as HTMLButtonElement;
@@ -44,6 +45,7 @@ async function register(): Promise<void> {
             || "browser",
         supports_wasm: true,
         supports_builtins: false,
+        wasi_versions: ["preview2"],
     });
 }
 
@@ -53,9 +55,11 @@ function execute(work: WorkUnit): Promise<WorkResult> {
     });
     return new Promise((resolve) => {
         const finish = (
-            output: Pick<WorkResult, "success" | "result">,
+            output: Pick<WorkResult, "outcome">,
         ) => {
             clearTimeout(timeout);
+            worker?.terminate();
+            worker = undefined;
             resolve({
                 worker_id,
                 work_id: work.id,
@@ -63,17 +67,19 @@ function execute(work: WorkUnit): Promise<WorkResult> {
                 ...output,
             });
         };
-        const fail = (message: string) => {
+        const fail = (outcome: Outcome) => {
             worker?.terminate();
             worker = undefined;
-            finish({ success: false, result: { error: message } });
+            finish({ outcome });
         };
         const timeout = setTimeout(() => {
-            fail("WASM execution exceeded 30 seconds");
-        }, 30_000);
+            fail({ kind: "timed_out" });
+        }, work.limits.timeout_ms);
         worker!.onmessage = (event) => finish(event.data);
-        worker!.onerror = (event) => fail(event.message);
-        worker!.postMessage(work);
+        worker!.onerror = (event) => fail({
+            kind: "host_error", message: event.message, retryable: false,
+        });
+        worker!.postMessage({ work, worker_id });
     });
 }
 
@@ -92,7 +98,7 @@ async function run(): Promise<void> {
             if (pending) {
                 element("status").textContent = "Submitting result";
                 await request("/results", pending);
-                if (pending.success) completed += 1;
+                if (successful(pending.outcome)) completed += 1;
                 else failed += 1;
                 element("completed").textContent = String(completed);
                 element("failed").textContent = String(failed);
@@ -109,7 +115,15 @@ async function run(): Promise<void> {
                 if (work) {
                     element("job").textContent = work.job_id;
                     element("status").textContent = "Executing";
-                    pending = await execute(work);
+                    const renew = setInterval(() => {
+                        void request(`/providers/${worker_id}/heartbeat`, {})
+                            .catch(() => {});
+                    }, 5_000);
+                    try {
+                        pending = await execute(work);
+                    } finally {
+                        clearInterval(renew);
+                    }
                     continue;
                 }
             }

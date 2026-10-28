@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use protocol::{WorkResult, WorkUnit, WorkerRegistration};
+use protocol::{BlobRef, WorkResult, WorkUnit, WorkerRegistration};
 use reqwest::{Client, Response, Url};
 use uuid::Uuid;
 
@@ -135,6 +135,38 @@ impl ProviderTransport for HttpPolling {
         check_response(response).await?;
 
         Ok(())
+    }
+
+    async fn fetch_blob(&self, blob: &BlobRef)
+        -> Result<Vec<u8>, TransportError>
+    {
+        let response = self.client.get(self.endpoint(
+            &format!("blobs/{}", blob.blob_id),
+        )?).send().await.map_err(connection_error)?;
+        let mut response = check_response(response).await?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(protocol_error)? {
+            if (bytes.len() + chunk.len()) as u64 > blob.size {
+                return Err(TransportError::Protocol("oversized blob".into()));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.len() as u64 != blob.size {
+            return Err(TransportError::Protocol("truncated blob".into()));
+        }
+        Ok(bytes)
+    }
+
+    async fn upload_output(
+        &self, worker_id: Uuid, work_id: Uuid, stream: &str, bytes: Vec<u8>,
+    ) -> Result<BlobRef, TransportError> {
+        let path = format!(
+            "providers/{worker_id}/work/{work_id}/outputs/{stream}",
+        );
+        let response = self.client.post(self.endpoint(&path)?)
+            .header("Content-Type", "application/octet-stream")
+            .body(bytes).send().await.map_err(connection_error)?;
+        check_response(response).await?.json().await.map_err(protocol_error)
     }
 
     async fn fetch_module(

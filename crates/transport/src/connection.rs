@@ -1,7 +1,7 @@
 use std::{fmt, str::FromStr};
 
 use async_trait::async_trait;
-use protocol::{WorkResult, WorkUnit, WorkerRegistration};
+use protocol::{BlobRef, WorkResult, WorkUnit, WorkerRegistration};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -58,6 +58,11 @@ pub trait ProviderTransport: Send + Sync {
         worker_id: Uuid,
     ) -> Result<Option<WorkUnit>, TransportError>;
     async fn submit(&self, result: &WorkResult) -> Result<(), TransportError>;
+    async fn fetch_blob(&self, blob: &BlobRef)
+        -> Result<Vec<u8>, TransportError>;
+    async fn upload_output(
+        &self, worker_id: Uuid, work_id: Uuid, stream: &str, bytes: Vec<u8>,
+    ) -> Result<BlobRef, TransportError>;
     async fn fetch_module(&self, hash: &str)
     -> Result<Vec<u8>, TransportError>;
 }

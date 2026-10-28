@@ -1,6 +1,7 @@
 mod cli;
 mod compute;
 mod wasm_engine;
+mod wasi_engine;
 
 use clap::Parser;
 use cli::Cli;
@@ -24,6 +25,8 @@ async fn main() -> anyhow::Result<()> {
         capabilities: protocol::Capabilities {
             supports_wasm: true,
             supports_builtins: true,
+            wasi_versions: vec![protocol::WasiVersion::Preview2],
+            limits: protocol::ExecutionLimits::default(),
         },
     };
 
@@ -76,19 +79,36 @@ async fn main() -> anyhow::Result<()> {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
-                    let (success, result) = match compute::execute(
-                        runtime.as_ref(),
-                        broker.as_ref(),
-                        &mut wasm_engine,
-                        &work,
-                    )
-                    .await
-                    {
-                        Ok(result) => (true, result),
-                        Err(error) => (
-                            false,
-                            serde_json::json!({"error": format!("{error:#}")}),
-                        ),
+                    let execution = compute::execute(
+                        runtime.as_ref(), broker.as_ref(), &mut wasm_engine,
+                        &work, registration.worker_id,
+                    );
+                    let outcome = {
+                        tokio::pin!(execution);
+                        let mut heartbeat = tokio::time::interval(
+                            Duration::from_secs(5),
+                        );
+                        loop {
+                            tokio::select! {
+                                result = &mut execution => {
+                                    break result.unwrap_or_else(|error| {
+                                        protocol::Outcome::HostError {
+                                            message: format!("{error:#}"),
+                                            retryable: error.downcast_ref::<
+                                                transport::TransportError,
+                                            >().is_some_and(|error| error.is_retryable()),
+                                        }
+                                    });
+                                }
+                                _ = heartbeat.tick() => {
+                                    if let Err(error) = broker.heartbeat(
+                                        registration.worker_id,
+                                    ).await {
+                                        eprintln!("heartbeat failed: {error}");
+                                    }
+                                }
+                            }
+                        }
                     };
 
                     pending = Some(WorkResult {
@@ -96,8 +116,7 @@ async fn main() -> anyhow::Result<()> {
                         work_id: work.id,
                         output: JobResult {
                             job_id: work.job_id,
-                            success,
-                            result,
+                            outcome,
                         },
                     });
 
