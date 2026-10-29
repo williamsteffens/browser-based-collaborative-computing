@@ -1,10 +1,15 @@
 import "./style.css";
+import { resolve_worker_id } from "./identity";
 import type { WorkResult, WorkUnit } from "./protocol";
 
 const element = (id: string) => document.getElementById(id)!;
 const start_button = element("start") as HTMLButtonElement;
 const stop_button = element("stop") as HTMLButtonElement;
-const worker_id = crypto.randomUUID();
+let worker_id: string;
+const identity_ready = resolve_worker_id().then((id) => {
+    worker_id = id;
+    element("provider").textContent = id;
+});
 const poll_ms = 1_000;
 let running = false;
 let active = false;
@@ -13,8 +18,6 @@ let failed = 0;
 let worker: Worker | undefined;
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, poll_ms));
-
-element("provider").textContent = worker_id;
 
 class HttpError extends Error {
     constructor(public status: number, message: string) {
@@ -38,6 +41,7 @@ async function request(path: string, body?: unknown): Promise<Response> {
 }
 
 async function register(): Promise<void> {
+    await identity_ready;
     await request("/providers/register", {
         worker_id,
         hostname: new URLSearchParams(location.search).get("name")
