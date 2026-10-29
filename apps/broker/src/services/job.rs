@@ -55,50 +55,47 @@ pub async fn submit(
         attempts: 0,
     };
 
-    let estimated_work = synthetic_work_size(&work.parameters);
-    let target = inner
+    let compatible_providers: Vec<_> = inner
         .providers
         .values()
         .filter(|provider| {
             provider.status == protocol::WorkerStatus::Online
                 && provider.capabilities.can_run(&work)
         })
-        .map(|provider| {
-            let duration = synthetic_execution_time(
-                estimated_work,
-                provider.processing_power,
-            );
-            (
-                inner
-                    .scheduler
-                    .worker_load(provider.worker_id)
-                    .saturating_add(duration),
-                provider.processing_power,
-                provider.worker_id,
-                duration,
-            )
-        })
-        .min_by(|left, right| {
-            left.0
-                .cmp(&right.0)
-                .then_with(|| right.1.cmp(&left.1))
-                .then_with(|| left.2.cmp(&right.2))
-        });
+        .collect();
 
-    inner.jobs.insert(job.id, JobStatus::Queued);
-    if let Some((_, _, worker_id, duration)) = target {
-        inner.scheduler.submit_to(worker_id, work, duration);
-        tracing::info!(
-            job_id = %job.id,
-            worker_id = %worker_id,
-            estimated_duration = duration,
-            "job queued for selected provider"
-        );
-    } else {
-        // Jobs submitted before a compatible provider connects stay claimable.
+    if compatible_providers.is_empty() {
         inner.scheduler.submit(work);
         tracing::info!(job_id = %job.id, "job queued without provider target");
+    } else {
+        let estimated_work = synthetic_work_size(&work.parameters);
+        let task = HeftTask {
+            task_id: job.id.to_string(),
+            work,
+            execution_times: compatible_providers
+                .iter()
+                .map(|provider| ProcessorExecutionTime {
+                    worker_id: provider.worker_id,
+                    duration: synthetic_execution_time(
+                        estimated_work,
+                        provider.processing_power,
+                    ),
+                })
+                .collect(),
+        };
+        let schedule = inner
+            .scheduler
+            .submit_heft(vec![task], Vec::new())
+            .map_err(ServiceError::InvalidRequest)?;
+        let assignment = &schedule[0];
+        tracing::info!(
+            job_id = %job.id,
+            worker_id = %assignment.worker_id,
+            estimated_duration = assignment.end_time.saturating_sub(assignment.start_time),
+            "job queued using HEFT assignment"
+        );
     }
+    inner.jobs.insert(job.id, JobStatus::Queued);
     Ok(job)
 }
 

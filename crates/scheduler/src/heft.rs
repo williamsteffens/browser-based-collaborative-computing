@@ -83,21 +83,7 @@ impl Scheduler {
         self.queue.push_back(work);
     }
 
-    /// Queues work for a selected worker and tracks its estimated runtime.
-    pub fn submit_to(
-        &mut self,
-        worker: Uuid,
-        work: WorkUnit,
-        estimated_duration: u64,
-    ) {
-        self.target_workers.insert(work.job_id, worker);
-        self.estimated_durations
-            .insert(work.job_id, estimated_duration);
-        self.queue.push_back(work);
-    }
-
-    /// Returns the estimated queued and in-flight runtime for a worker.
-    pub fn worker_load(&self, worker: Uuid) -> u64 {
+    fn worker_load(&self, worker: Uuid) -> u64 {
         self.queue
             .iter()
             .filter(|work| {
@@ -125,7 +111,13 @@ impl Scheduler {
         tasks: Vec<HeftTask>,
         dependencies: Vec<HeftDependency>,
     ) -> Result<Vec<HeftScheduleEntry>, &'static str> {
-        let plan = plan_heft(&tasks, &dependencies)?;
+        let worker_loads: HashMap<_, _> = tasks
+            .first()
+            .into_iter()
+            .flat_map(|task| &task.execution_times)
+            .map(|cost| (cost.worker_id, self.worker_load(cost.worker_id)))
+            .collect();
+        let plan = plan_heft(&tasks, &dependencies, &worker_loads)?;
         if tasks.iter().any(|task| {
             self.target_workers.contains_key(&task.work.job_id)
                 || self.completed_tasks.contains(&task.work.job_id)
@@ -371,6 +363,7 @@ impl Scheduler {
 fn plan_heft(
     tasks: &[HeftTask],
     dependencies: &[HeftDependency],
+    worker_loads: &HashMap<Uuid, u64>,
 ) -> Result<Vec<HeftScheduleEntry>, &'static str> {
     if tasks.is_empty() {
         return Err("HEFT workflow must contain at least one task");
@@ -484,7 +477,13 @@ fn plan_heft(
     });
 
     let mut processor_slots = HashMap::<Uuid, Vec<(u64, u64)>>::new();
-    let mut placements = vec![None::<(Uuid, u64, u64)>; tasks.len()];
+    for worker_id in &processor_ids {
+        let load = worker_loads.get(worker_id).copied().unwrap_or(0);
+        if load > 0 {
+            processor_slots.insert(*worker_id, vec![(0, load)]);
+        }
+    }
+    let mut placements = vec![None::<(Uuid, u64)>; tasks.len()];
     let mut schedule = Vec::with_capacity(tasks.len());
     for task_index in priority {
         let mut best: Option<(u64, Uuid, u64)> = None;
@@ -492,7 +491,7 @@ fn plan_heft(
             let earliest_start = parents[task_index]
                 .iter()
                 .map(|(parent, communication)| {
-                    let (parent_worker, parent_end, _) =
+                    let (parent_worker, parent_end) =
                         placements[*parent].expect("parent ranks before child");
                     parent_end.saturating_add(if parent_worker == *worker_id {
                         0
@@ -529,7 +528,7 @@ fn plan_heft(
         let slots = processor_slots.entry(worker_id).or_default();
         slots.push((start, finish));
         slots.sort_unstable();
-        placements[task_index] = Some((worker_id, finish, start));
+        placements[task_index] = Some((worker_id, finish));
         schedule.push(HeftScheduleEntry {
             task_id: tasks[task_index].task_id.clone(),
             job_id: tasks[task_index].work.job_id,
