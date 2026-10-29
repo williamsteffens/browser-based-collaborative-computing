@@ -59,9 +59,10 @@ The `.dockerignore` allowlist includes every Cargo workspace member, including
 
 Changes to Rust source need another `docker compose up --build`. This setup
 packages release binaries; for quick edit/check cycles, use Cargo on the host.
-Broker state remains in memory: a broker restart loses queued jobs, results,
-modules, and registrations. No volumes are configured because the application
-does not currently persist that state to disk.
+PostgreSQL stores jobs, tasks, results, and WASM modules in the `postgres-data`
+volume. Flyway applies the broker migrations before the broker starts. Provider
+registrations and heartbeats are still process-local; a broker restart requeues
+interrupted tasks, which may then execute again.
 
 ## Verify a complete job
 
