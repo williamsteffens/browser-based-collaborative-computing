@@ -34,5 +34,11 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::debug!("debug activity logging enabled");
 
-    server::run((host, port).into(), AppState::default(), transport).await
+    let state = match std::env::var("DATABASE_URL") {
+        Ok(database_url) => AppState::connect(&database_url).await?,
+        Err(std::env::VarError::NotPresent) => AppState::default(),
+        Err(error) => return Err(error.into()),
+    };
+
+    server::run((host, port).into(), state, transport).await
 }

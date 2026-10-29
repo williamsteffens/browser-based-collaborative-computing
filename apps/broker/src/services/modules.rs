@@ -19,6 +19,12 @@ pub async fn store(
     }
     // The execution runtime performs full compilation and import validation.
     let hash = hex::encode(Sha256::digest(bytes));
+    if let Some(database) = &state.database
+        && let Err(error) = database.store_module(&hash, bytes).await
+    {
+        tracing::error!(%error, %hash, "failed to persist WASM module");
+        return Err(ServiceError::Internal);
+    }
     state
         .inner
         .write()
@@ -32,6 +38,18 @@ pub async fn store(
     })
 }
 
-pub async fn get(state: &AppState, hash: &str) -> Option<Arc<[u8]>> {
-    state.inner.read().await.modules.get(hash).cloned()
+pub async fn get(
+    state: &AppState,
+    hash: &str,
+) -> Result<Option<Arc<[u8]>>, ServiceError> {
+    if let Some(bytes) = state.inner.read().await.modules.get(hash).cloned() {
+        return Ok(Some(bytes));
+    }
+    if let Some(database) = &state.database {
+        return database.get_module(hash).await.map_err(|error| {
+            tracing::error!(%error, %hash, "failed to load WASM module");
+            ServiceError::Internal
+        });
+    }
+    Ok(None)
 }

@@ -24,6 +24,12 @@ pub async fn claim(
         tracing::debug!(%worker_id, "no queued work available");
         return Ok(None);
     };
+    if let Some(database) = &state.database
+        && let Err(error) = database.assign_work(&work).await
+    {
+        tracing::error!(%error, work_id = %work.id, "failed to persist work assignment");
+        return Err(ServiceError::Internal);
+    }
     inner.jobs.insert(work.job_id, JobStatus::Running);
     tracing::info!(%worker_id, work_id = %work.id, job_id = %work.job_id,
         "work assigned");
@@ -39,39 +45,61 @@ pub async fn complete(
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
+    let work = inner
+        .scheduler
+        .assignment(result.work_id, result.worker_id, job_id)
+        .ok_or(ServiceError::Conflict)?;
+    let exhausts_attempts =
+        !result.output.success && inner.scheduler.will_exhaust(&work);
+    let (status, task_status) = if result.output.success {
+        (JobStatus::Completed(result.output.clone()), "completed")
+    } else if exhausts_attempts {
+        (JobStatus::Failed(result.output.clone()), "failed")
+    } else {
+        (JobStatus::Queued, "queued")
+    };
+    if let Some(database) = &state.database
+        && let Err(error) = database
+            .save_result(
+                &work,
+                result.worker_id,
+                &result.output,
+                &status,
+                task_status,
+            )
+            .await
+    {
+        tracing::error!(%error, work_id = %result.work_id, "failed to persist work result");
+        return Err(ServiceError::Internal);
+    }
+
     if result.output.success {
-        // Accept results only from the worker holding the unexpired assignment.
         inner
             .scheduler
-            .complete(result.work_id, result.worker_id, job_id)
+            .complete_validated(result.work_id, result.worker_id, job_id)
             .ok_or(ServiceError::Conflict)?;
         tracing::info!(%job_id, worker_id = %result.worker_id, "job completed");
-        inner
-            .jobs
-            .insert(job_id, JobStatus::Completed(result.output));
     } else {
-        // Failed results are retried until the scheduler's attempt limit is reached.
-        match inner
+        let disposition = inner
             .scheduler
-            .fail(result.work_id, result.worker_id, job_id)
-            .ok_or(ServiceError::Conflict)?
-        {
-            scheduler::FailureDisposition::Retrying(work) => {
+            .fail_validated(result.work_id, result.worker_id, job_id)
+            .ok_or(ServiceError::Conflict)?;
+        match disposition {
+            scheduler::FailureDisposition::Retrying(ref work) => {
                 tracing::warn!(%job_id, worker_id = %result.worker_id,
                     attempt = work.attempts, "provider failed; work requeued");
-                inner.jobs.insert(job_id, JobStatus::Queued);
             }
             scheduler::FailureDisposition::Exhausted(_) => {
                 tracing::warn!(%job_id, worker_id = %result.worker_id,
                     "job failed after exhausting attempts");
-                inner.jobs.insert(job_id, JobStatus::Failed(result.output));
             }
         }
     }
+    inner.jobs.insert(job_id, status);
     Ok(())
 }
 
-pub async fn reap_expired(state: &AppState) {
+pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
     let mut inner = state.inner.write().await;
     // Expired leases are retried or marked exhausted; the broker runs this periodically.
     let reaped = inner.scheduler.reap_expired();
@@ -79,20 +107,33 @@ pub async fn reap_expired(state: &AppState) {
         tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
             "work lease expired; requeued");
         inner.jobs.insert(work.job_id, JobStatus::Queued);
+        if let Some(database) = &state.database
+            && let Err(error) = database
+                .save_reaped_work(&work, &JobStatus::Queued, "queued")
+                .await
+        {
+            tracing::error!(%error, job_id = %work.job_id, "failed to persist requeued task");
+            return Err(ServiceError::Internal);
+        }
     }
     for work in reaped.exhausted {
         tracing::error!(job_id = %work.job_id, attempts = work.attempts,
             "work lease expired; job exhausted its attempts");
-        inner.jobs.insert(
-            work.job_id,
-            JobStatus::Failed(JobResult {
-                job_id: work.job_id,
-                success: false,
-                result: serde_json::json!({
-                    "error": format!("work lease expired after {} attempts", work.attempts)
-                }),
+        let status = JobStatus::Failed(JobResult {
+            job_id: work.job_id,
+            success: false,
+            result: serde_json::json!({
+                "error": format!("work lease expired after {} attempts", work.attempts)
             }),
-        );
+        });
+        inner.jobs.insert(work.job_id, status.clone());
+        if let Some(database) = &state.database
+            && let Err(error) =
+                database.save_reaped_work(&work, &status, "failed").await
+        {
+            tracing::error!(%error, job_id = %work.job_id, "failed to persist exhausted task");
+            return Err(ServiceError::Internal);
+        }
     }
 
     let now = providers::now();
@@ -101,6 +142,7 @@ pub async fn reap_expired(state: &AppState) {
             provider.status = WorkerStatus::Offline;
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -204,7 +246,7 @@ mod tests {
         }
 
         claim(&state, worker_id).await.unwrap().unwrap();
-        reap_expired(&state).await;
+        reap_expired(&state).await.unwrap();
 
         assert!(matches!(
             super::super::job::get(&state, job_id).await,

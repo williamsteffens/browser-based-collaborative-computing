@@ -51,6 +51,12 @@ pub async fn submit(
         attempts: 0,
     };
 
+    if let Some(database) = &state.database
+        && let Err(error) = database.create_job(&job, &work).await
+    {
+        tracing::error!(%error, job_id = %job.id, "failed to persist submitted job");
+        return Err(ServiceError::Internal);
+    }
     inner.jobs.insert(job.id, JobStatus::Queued);
     // POST /jobs queues work for a compatible provider to claim.
     inner.scheduler.submit(work);
