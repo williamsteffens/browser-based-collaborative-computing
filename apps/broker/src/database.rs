@@ -26,7 +26,8 @@ impl Database {
     }
 
     // Load the persisted state from the database, including jobs, queued work, and modules.
-    pub async fn load_state(&self) -> anyhow::Result<LoadedState> { //TODO: needs to be updated when jobs can have multiple tasks
+    pub async fn load_state(&self) -> anyhow::Result<LoadedState> {
+        //TODO: needs to be updated when jobs can have multiple tasks
         let mut transaction = self.pool.begin().await?;
         let interrupted_jobs = sqlx::query_scalar::<_, Uuid>(
             "UPDATE tasks
@@ -60,11 +61,13 @@ impl Database {
         .map(|(id, status)| {
             serde_json::from_value(status)
                 .map(|status| (id, status))
-                .with_context(|| format!("invalid persisted job status for job {id}"))
+                .with_context(|| {
+                    format!("invalid persisted job status for job {id}")
+                })
         })
         .collect::<anyhow::Result<HashMap<_, _>>>()?;
 
-        // Load every queued work unit into memory. 
+        // Load every queued work unit into memory.
         //The payload is stored as JSON, so each value must be deserialized into a WorkUnit.
         let db_rows = sqlx::query_as::<_, (serde_json::Value, i32)>(
             "SELECT payload, attempts FROM tasks WHERE status = 'queued'
@@ -85,7 +88,7 @@ impl Database {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
 
-        // Load all WASM modules keyed by hash. 
+        // Load all WASM modules keyed by hash.
         //Stored as `Arc<[u8]>` so the bytes can be shared cheaply between workers without copying.
         let modules = sqlx::query_as::<_, (String, Vec<u8>)>(
             "SELECT hash, content FROM wasm_modules",
@@ -103,7 +106,7 @@ impl Database {
         })
     }
 
-    // Persist a new job and its associated work unit in the database. 
+    // Persist a new job and its associated work unit in the database.
     //The job is inserted with a status of "queued", and the work unit is inserted with a status of "queued" and an initial attempt count of 0.
     pub async fn create_job(
         &self,
@@ -275,7 +278,8 @@ async fn update_job_status(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     job_id: Uuid,
     status: &JobStatus,
-) -> anyhow::Result<()> { // TODO: needs to be changed when jobs can have multiple tasks
+) -> anyhow::Result<()> {
+    // TODO: needs to be changed when jobs can have multiple tasks
     let updated = sqlx::query(
         "UPDATE jobs SET status = $2, updated_at = NOW() WHERE id = $1",
     )
