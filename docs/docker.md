@@ -48,6 +48,9 @@ Compose creates a network where the service name `broker` resolves to the broker
 container. Providers use `http://broker:42069`; `localhost` inside a provider
 would refer to that provider container. Only the broker publishes a host port,
 bound to `127.0.0.1` so the default stack is accessible from your own machine.
+The Compose network uses `10.250.0.0/24` by default to avoid common overlap
+with host DNS networks. If that subnet is already in use on your machine, set
+`BBCC_COMPOSE_SUBNET` to an unused private subnet before starting the stack.
 
 The broker listens on `0.0.0.0` inside its container. Its `/health` endpoint is
 checked by Docker, and Compose waits for it to be healthy before starting
