@@ -35,6 +35,7 @@ Build the provider before starting the broker:
 
 ```bash
 cd apps/provider/web
+npm i (for installing dependencies)
 npm ci
 npm run build
 cd ../../..
