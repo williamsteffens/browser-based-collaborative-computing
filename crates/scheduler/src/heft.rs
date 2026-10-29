@@ -4,8 +4,8 @@ use std::{
 };
 
 use protocol::{
-    Capabilities, HeftDependency, HeftScheduleEntry, ProcessorExecutionTime,
-    WorkUnit,
+    Capabilities, HeftDependency, HeftResultMapping, HeftScheduleEntry,
+    ProcessorExecutionTime, WorkUnit,
 };
 use uuid::Uuid;
 
@@ -17,8 +17,10 @@ pub struct Scheduler {
     in_flight: HashMap<Uuid, InFlight>,
     target_workers: HashMap<Uuid, Uuid>,
     estimated_durations: HashMap<Uuid, u64>,
-    task_parents: HashMap<Uuid, Vec<(Uuid, u64)>>,
+    task_parents: HashMap<Uuid, Vec<TaskDependency>>,
     completed_tasks: HashSet<Uuid>,
+    completed_results: HashMap<Uuid, serde_json::Value>,
+    pending_result_consumers: HashMap<Uuid, usize>,
     blocked_tasks: HashSet<Uuid>,
     lease: Duration,
     max_attempts: u32,
@@ -28,6 +30,11 @@ struct InFlight {
     work: WorkUnit,
     worker: Uuid,
     expires_at: Instant,
+}
+
+struct TaskDependency {
+    parent: Uuid,
+    result_mapping: Option<HeftResultMapping>,
 }
 
 pub struct ReapedWork {
@@ -72,6 +79,8 @@ impl Scheduler {
             estimated_durations: HashMap::new(),
             task_parents: HashMap::new(),
             completed_tasks: HashSet::new(),
+            completed_results: HashMap::new(),
+            pending_result_consumers: HashMap::new(),
             blocked_tasks: HashSet::new(),
             lease,
             max_attempts,
@@ -141,14 +150,17 @@ impl Scheduler {
             .map(|task| (task.task_id.as_str(), task.work.job_id))
             .collect();
 
-        let mut task_parents = HashMap::<Uuid, Vec<(Uuid, u64)>>::new();
+        let mut task_parents = HashMap::<Uuid, Vec<TaskDependency>>::new();
         for dependency in &dependencies {
             let child = task_jobs[dependency.to.as_str()];
             let parent = task_jobs[dependency.from.as_str()];
-            task_parents
-                .entry(child)
-                .or_default()
-                .push((parent, dependency.communication_cost));
+            task_parents.entry(child).or_default().push(TaskDependency {
+                parent,
+                result_mapping: dependency.result_mapping.clone(),
+            });
+            if dependency.result_mapping.is_some() {
+                *self.pending_result_consumers.entry(parent).or_default() += 1;
+            }
         }
 
         for assignment in &plan {
@@ -207,12 +219,31 @@ impl Scheduler {
                     .get(&work.job_id)
                     .is_none_or(|target| *target == worker)
                 && self.task_parents.get(&work.job_id).is_none_or(|parents| {
-                    parents.iter().all(|(parent, _)| {
-                        self.completed_tasks.contains(parent)
+                    parents.iter().all(|dependency| {
+                        self.completed_tasks.contains(&dependency.parent)
                     })
                 })
         })?;
         let mut work = self.queue.remove(position)?;
+        if let Some(parents) = self.task_parents.get(&work.job_id) {
+            for dependency in parents {
+                let Some(mapping) = &dependency.result_mapping else {
+                    continue;
+                };
+                let result =
+                    self.completed_results.get(&dependency.parent).expect(
+                        "mapped parent result is retained until assignment",
+                    );
+                let value = result
+                    .pointer(&mapping.source)
+                    .expect("mapped parent result pointer was validated");
+                *work
+                    .parameters
+                    .pointer_mut(&mapping.target)
+                    .expect("mapped child parameter pointer was validated") =
+                    value.clone();
+            }
+        }
         work.id = Uuid::new_v4();
         work.attempts += 1;
         work.assigned_worker = Some(worker);
@@ -248,17 +279,42 @@ impl Scheduler {
     }
 
     /// Removes an assignment only if the submitting worker still owns it.
+    /// Completes an assignment and retains its output for dependent tasks.
     pub fn complete(
         &mut self,
         work_id: Uuid,
         worker: Uuid,
         job_id: Uuid,
-    ) -> Option<WorkUnit> {
-        let work = self.take_assignment(work_id, worker, job_id)?;
+        result: &serde_json::Value,
+    ) -> Result<Option<WorkUnit>, &'static str> {
+        let Some(assignment) = self.in_flight.get(&work_id) else {
+            return Ok(None);
+        };
+        if assignment.worker != worker
+            || assignment.work.job_id != job_id
+            || assignment.expires_at <= Instant::now()
+        {
+            return Ok(None);
+        }
+        if self.task_parents.values().flatten().any(|dependency| {
+            dependency.parent == job_id
+                && dependency.result_mapping.as_ref().is_some_and(|mapping| {
+                    result.pointer(&mapping.source).is_none()
+                })
+        }) {
+            return Err("HEFT result mapping source pointer was not found");
+        }
+        let Some(work) = self.take_assignment(work_id, worker, job_id) else {
+            return Ok(None);
+        };
+        self.release_result_consumers(work.job_id);
         if self.task_parents.contains_key(&work.job_id) {
             self.completed_tasks.insert(work.job_id);
         }
-        Some(work)
+        if self.pending_result_consumers.contains_key(&job_id) {
+            self.completed_results.insert(job_id, result.clone());
+        }
+        Ok(Some(work))
     }
 
     fn take_assignment(
@@ -288,6 +344,7 @@ impl Scheduler {
         work.assigned_worker = None;
         work.lease_expires_at = None;
         if work.attempts >= self.max_attempts {
+            self.release_result_consumers(work.job_id);
             let blocked = self.block_dependents(work.job_id);
             Some(FailureDisposition::Exhausted { work, blocked })
         } else {
@@ -321,6 +378,7 @@ impl Scheduler {
             work.assigned_worker = None;
             work.lease_expires_at = None;
             if work.attempts >= self.max_attempts {
+                self.release_result_consumers(work.job_id);
                 reaped.blocked.extend(self.block_dependents(work.job_id));
                 reaped.exhausted.push(work);
             } else {
@@ -339,7 +397,7 @@ impl Scheduler {
                 .task_parents
                 .iter()
                 .filter(|(_, parents)| {
-                    parents.iter().any(|(dependency, _)| *dependency == parent)
+                    parents.iter().any(|dependency| dependency.parent == parent)
                 })
                 .map(|(child, _)| *child)
                 .collect();
@@ -347,6 +405,7 @@ impl Scheduler {
                 if !self.blocked_tasks.insert(child) {
                     continue;
                 }
+                self.release_result_consumers(child);
                 if let Some(position) =
                     self.queue.iter().position(|work| work.job_id == child)
                     && let Some(work) = self.queue.remove(position)
@@ -357,6 +416,28 @@ impl Scheduler {
             }
         }
         blocked
+    }
+
+    fn release_result_consumers(&mut self, task_id: Uuid) {
+        let parents: Vec<_> = self
+            .task_parents
+            .get(&task_id)
+            .into_iter()
+            .flatten()
+            .filter(|dependency| dependency.result_mapping.is_some())
+            .map(|dependency| dependency.parent)
+            .collect();
+        for parent in parents {
+            let remaining = self
+                .pending_result_consumers
+                .get_mut(&parent)
+                .expect("mapped parent has pending result consumers");
+            *remaining -= 1;
+            if *remaining == 0 {
+                self.pending_result_consumers.remove(&parent);
+                self.completed_results.remove(&parent);
+            }
+        }
     }
 }
 
@@ -411,6 +492,7 @@ fn plan_heft(
     let mut edges = vec![Vec::<(usize, u64)>::new(); tasks.len()];
     let mut parents = vec![Vec::<(usize, u64)>::new(); tasks.len()];
     let mut edge_set = HashSet::new();
+    let mut mapping_targets = HashSet::new();
     for dependency in dependencies {
         let Some(&from) = task_indices.get(dependency.from.as_str()) else {
             return Err("HEFT dependency references an unknown parent task");
@@ -422,6 +504,25 @@ fn plan_heft(
             return Err(
                 "HEFT dependencies must not be self-referential or duplicated",
             );
+        }
+        if let Some(mapping) = &dependency.result_mapping {
+            if !is_valid_json_pointer(&mapping.source)
+                || !is_valid_json_pointer(&mapping.target)
+            {
+                return Err(
+                    "HEFT result mappings must use valid JSON Pointers",
+                );
+            }
+            if tasks[to].work.parameters.pointer(&mapping.target).is_none() {
+                return Err(
+                    "HEFT result mapping target must exist in child parameters",
+                );
+            }
+            if !mapping_targets.insert((to, mapping.target.as_str())) {
+                return Err(
+                    "HEFT result mapping targets must be unique per task",
+                );
+            }
         }
         edges[from].push((to, dependency.communication_cost));
         parents[to].push((from, dependency.communication_cost));
@@ -541,6 +642,24 @@ fn plan_heft(
     Ok(schedule)
 }
 
+fn is_valid_json_pointer(pointer: &str) -> bool {
+    if pointer.is_empty() {
+        return true;
+    }
+    if !pointer.starts_with('/') {
+        return false;
+    }
+    pointer.split('/').skip(1).all(|token| {
+        let mut chars = token.chars();
+        while let Some(character) = chars.next() {
+            if character == '~' && !matches!(chars.next(), Some('0' | '1')) {
+                return false;
+            }
+        }
+        true
+    })
+}
+
 fn unix_seconds() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -626,6 +745,7 @@ mod tests {
             from: "first".into(),
             to: "second".into(),
             communication_cost: 1,
+            result_mapping: None,
         };
         let mut scheduler = Scheduler::default();
 
@@ -652,7 +772,13 @@ mod tests {
             .assign(first_worker, &capabilities(false))
             .unwrap();
         scheduler
-            .complete(assigned.id, first_worker, first_job)
+            .complete(
+                assigned.id,
+                first_worker,
+                first_job,
+                &serde_json::Value::Null,
+            )
+            .unwrap()
             .unwrap();
         assert_eq!(
             scheduler
@@ -677,6 +803,7 @@ mod tests {
                     from: "first".into(),
                     to: "second".into(),
                     communication_cost: 0,
+                    result_mapping: None,
                 }],
             )
             .unwrap();
@@ -711,11 +838,13 @@ mod tests {
                             from: "first".into(),
                             to: "second".into(),
                             communication_cost: 0,
+                            result_mapping: None,
                         },
                         HeftDependency {
                             from: "second".into(),
                             to: "first".into(),
                             communication_cost: 0,
+                            result_mapping: None,
                         },
                     ],
                 )
@@ -791,12 +920,24 @@ mod tests {
 
         assert!(
             scheduler
-                .complete(assigned.id, other_worker, assigned.job_id)
+                .complete(
+                    assigned.id,
+                    other_worker,
+                    assigned.job_id,
+                    &serde_json::Value::Null,
+                )
+                .unwrap()
                 .is_none()
         );
         assert!(
             scheduler
-                .complete(assigned.id, worker, assigned.job_id)
+                .complete(
+                    assigned.id,
+                    worker,
+                    assigned.job_id,
+                    &serde_json::Value::Null,
+                )
+                .unwrap()
                 .is_some()
         );
     }
@@ -811,7 +952,13 @@ mod tests {
 
         assert!(
             scheduler
-                .complete(assigned.id, worker, assigned.job_id)
+                .complete(
+                    assigned.id,
+                    worker,
+                    assigned.job_id,
+                    &serde_json::Value::Null,
+                )
+                .unwrap()
                 .is_none()
         );
         assert!(!scheduler.heartbeat(worker));

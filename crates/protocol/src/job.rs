@@ -54,6 +54,17 @@ pub struct HeftDependency {
     pub from: String,
     pub to: String,
     pub communication_cost: u64,
+    /// Copies a value from the completed parent result into child parameters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_mapping: Option<HeftResultMapping>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct HeftResultMapping {
+    /// JSON Pointer into the parent's `JobResult.result`.
+    pub source: String,
+    /// JSON Pointer to an existing value in the child's parameters.
+    pub target: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

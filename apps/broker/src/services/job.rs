@@ -239,8 +239,8 @@ mod tests {
     use super::*;
     use crate::services::providers;
     use protocol::{
-        Capabilities, HeftDependency, HeftWorkflowTask, JobRequest, JobResult,
-        WorkResult, WorkerRegistration,
+        Capabilities, HeftDependency, HeftResultMapping, HeftWorkflowTask,
+        JobRequest, JobResult, WorkResult, WorkerRegistration,
     };
 
     fn task(id: &str) -> HeftWorkflowTask {
@@ -280,6 +280,7 @@ mod tests {
                     from: "prepare".into(),
                     to: "finish".into(),
                     communication_cost: 1,
+                    result_mapping: None,
                 }],
             },
         )
@@ -304,6 +305,103 @@ mod tests {
             inner.jobs.get(&job.id),
             Some(JobStatus::Queued)
         )));
+    }
+
+    #[tokio::test]
+    async fn passes_parent_result_into_dependent_job_parameters() {
+        let state = AppState::default();
+        let worker_id = Uuid::new_v4();
+        providers::register(
+            &state,
+            WorkerRegistration {
+                worker_id,
+                hostname: "test-worker".into(),
+                capabilities: Capabilities::default(),
+            },
+        )
+        .await;
+
+        let mut child = task("finish");
+        child.job.workload = Some(protocol::Workload::VectorScale);
+        child.job.parameters = serde_json::json!({
+            "values": [0.0],
+            "scalar": 2.0
+        });
+        submit_heft_workflow(
+            &state,
+            HeftWorkflowRequest {
+                tasks: vec![task("prepare"), child],
+                dependencies: vec![HeftDependency {
+                    from: "prepare".into(),
+                    to: "finish".into(),
+                    communication_cost: 1,
+                    result_mapping: Some(HeftResultMapping {
+                        source: "/values".into(),
+                        target: "/values".into(),
+                    }),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+        let first = super::super::work::claim(&state, worker_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            first.workload,
+            Some(protocol::Workload::VectorAdd)
+        ));
+        super::super::work::complete(
+            &state,
+            WorkResult {
+                worker_id,
+                work_id: first.id,
+                output: JobResult {
+                    job_id: first.job_id,
+                    success: true,
+                    result: serde_json::json!({"values": [3.0]}),
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+        let second = super::super::work::claim(&state, worker_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            second.workload,
+            Some(protocol::Workload::VectorScale)
+        ));
+        assert_eq!(
+            second.parameters,
+            serde_json::json!({"values": [3.0], "scalar": 2.0})
+        );
+        super::super::work::complete(
+            &state,
+            WorkResult {
+                worker_id,
+                work_id: second.id,
+                output: JobResult {
+                    job_id: second.job_id,
+                    success: false,
+                    result: serde_json::json!({"error": "retry"}),
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let retried = super::super::work::claim(&state, worker_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            retried.parameters,
+            serde_json::json!({"values": [3.0], "scalar": 2.0})
+        );
     }
 
     #[tokio::test]

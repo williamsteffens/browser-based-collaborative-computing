@@ -76,6 +76,24 @@ cargo run -p broker -- start --help
 | POST   | `/workflows`                | Submits a DAG of jobs; the broker estimates execution costs from provider processing power and task parameters, then returns the HEFT plan.       |
 | GET    | `/ws`                       | Placeholder endpoint; WebSocket communication is not implemented.                                                                                |
 
+## Test dependent workflow results
+
+With the broker and a native provider running, execute the client integration
+script to verify that a task can consume a value from a dependency's result:
+
+```bash
+bash apps/client/test_workflow_dependencies.sh
+```
+
+The script submits a `vector_add` task followed by a `vector_scale` task, maps
+the add result's `/values` into the scale task's `/values` parameter, and checks
+both final results. It requires `curl` and `jq`; optionally pass a broker URL
+and timeout in seconds:
+
+```bash
+bash apps/client/test_workflow_dependencies.sh http://127.0.0.1:42069 180
+```
+
 ## Serving the browser provider
 
 Build the browser app, then start the broker from the repository root:

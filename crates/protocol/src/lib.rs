@@ -11,9 +11,9 @@ pub mod workload;
 
 pub use backend::Backend;
 pub use job::{
-    HeftDependency, HeftScheduleEntry, HeftWorkflow, HeftWorkflowRequest,
-    HeftWorkflowTask, Job, JobRequest, JobResult, JobStatus,
-    ProcessorExecutionTime,
+    HeftDependency, HeftResultMapping, HeftScheduleEntry, HeftWorkflow,
+    HeftWorkflowRequest, HeftWorkflowTask, Job, JobRequest, JobResult,
+    JobStatus, ProcessorExecutionTime,
 };
 pub use wasm::{RpcCall, WasmModule};
 pub use work::{WorkResult, WorkUnit};

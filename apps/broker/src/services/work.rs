@@ -1,7 +1,7 @@
 //! Capability-aware work assignment and result acceptance.
 
 use super::{ServiceError, providers};
-use crate::state::AppState;
+use crate::state::{AppState, BrokerState};
 use protocol::{JobResult, JobStatus, WorkResult, WorkUnit, WorkerStatus};
 use uuid::Uuid;
 
@@ -40,48 +40,83 @@ pub async fn complete(
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
     if result.output.success {
-        // Accept results only from the worker holding the unexpired assignment.
-        inner
-            .scheduler
-            .complete(result.work_id, result.worker_id, job_id)
-            .ok_or(ServiceError::Conflict)?;
+        let completion = inner.scheduler.complete(
+            result.work_id,
+            result.worker_id,
+            job_id,
+            &result.output.result,
+        );
+        match completion {
+            Ok(Some(_)) => (),
+            Ok(None) => return Err(ServiceError::Conflict),
+            Err(error) => {
+                tracing::warn!(%job_id, worker_id = %result.worker_id, %error,
+                    "successful result did not satisfy dependent task mappings");
+                record_failure(
+                    &mut inner,
+                    result.work_id,
+                    result.worker_id,
+                    JobResult {
+                        job_id,
+                        success: false,
+                        result: serde_json::json!({"error": error}),
+                    },
+                )?;
+                return Ok(());
+            }
+        }
         tracing::info!(%job_id, worker_id = %result.worker_id, "job completed");
         inner
             .jobs
             .insert(job_id, JobStatus::Completed(result.output));
     } else {
-        // Failed results are retried until the scheduler's attempt limit is reached.
-        match inner
-            .scheduler
-            .fail(result.work_id, result.worker_id, job_id)
-            .ok_or(ServiceError::Conflict)?
-        {
-            scheduler::FailureDisposition::Retrying(work) => {
-                tracing::warn!(%job_id, worker_id = %result.worker_id,
-                    attempt = work.attempts, "provider failed; work requeued");
-                inner.jobs.insert(job_id, JobStatus::Queued);
-            }
-            scheduler::FailureDisposition::Exhausted { work, blocked } => {
-                tracing::warn!(%job_id, worker_id = %result.worker_id,
-                    "job failed after exhausting attempts");
-                inner.jobs.insert(job_id, JobStatus::Failed(result.output));
-                for blocked_work in blocked {
-                    tracing::warn!(job_id = %blocked_work.job_id,
-                        "workflow task blocked by an exhausted dependency");
-                    inner.jobs.insert(
-                        blocked_work.job_id,
-                        JobStatus::Failed(JobResult {
-                            job_id: blocked_work.job_id,
-                            success: false,
-                            result: serde_json::json!({
-                                "error": format!(
-                                    "workflow dependency {} failed",
-                                    work.job_id
-                                )
-                            }),
+        record_failure(
+            &mut inner,
+            result.work_id,
+            result.worker_id,
+            result.output,
+        )?;
+    }
+    Ok(())
+}
+
+fn record_failure(
+    inner: &mut BrokerState,
+    work_id: Uuid,
+    worker_id: Uuid,
+    failure: JobResult,
+) -> Result<(), ServiceError> {
+    let job_id = failure.job_id;
+    match inner
+        .scheduler
+        .fail(work_id, worker_id, job_id)
+        .ok_or(ServiceError::Conflict)?
+    {
+        scheduler::FailureDisposition::Retrying(work) => {
+            tracing::warn!(%job_id, worker_id = %worker_id,
+                attempt = work.attempts, "provider failed; work requeued");
+            inner.jobs.insert(job_id, JobStatus::Queued);
+        }
+        scheduler::FailureDisposition::Exhausted { work, blocked } => {
+            tracing::warn!(%job_id, worker_id = %worker_id,
+                "job failed after exhausting attempts");
+            inner.jobs.insert(job_id, JobStatus::Failed(failure));
+            for blocked_work in blocked {
+                tracing::warn!(job_id = %blocked_work.job_id,
+                    "workflow task blocked by an exhausted dependency");
+                inner.jobs.insert(
+                    blocked_work.job_id,
+                    JobStatus::Failed(JobResult {
+                        job_id: blocked_work.job_id,
+                        success: false,
+                        result: serde_json::json!({
+                            "error": format!(
+                                "workflow dependency {} failed",
+                                work.job_id
+                            )
                         }),
-                    );
-                }
+                    }),
+                );
             }
         }
     }

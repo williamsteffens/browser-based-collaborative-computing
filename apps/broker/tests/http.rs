@@ -224,7 +224,15 @@ async fn heft_workflow_endpoint_returns_planned_task_assignments() {
             }
         ],
         "dependencies": [
-            {"from": "parent", "to": "child", "communication_cost": 1}
+            {
+                "from": "parent",
+                "to": "child",
+                "communication_cost": 1,
+                "result_mapping": {
+                    "source": "/values",
+                    "target": "/values"
+                }
+            }
         ]
     });
     let response = app
