@@ -37,7 +37,7 @@ Each replica registers its own worker ID. Providers do not need host ports.
 There are no fixed container names, allowing Compose to create multiple
 replicas.
 
-## How the pieces fit together
+## Overview
 
 The Dockerfile has separate `broker` and `provider` targets. They share source
 and runtime base stages, but build only the binary each target needs. Final

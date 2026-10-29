@@ -201,15 +201,21 @@ mod tests {
             module_hash: module_hash.map(str::to_owned),
             workload: None,
             rpc: None,
-            parameters: serde_json::Value::Null,
+            parameters: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
         }
     }
 
-    fn capabilities(supports_wasm: bool) -> Capabilities {
-        Capabilities { supports_wasm }
+    fn capabilities(
+        supports_wasm: bool,
+        supports_builtins: bool,
+    ) -> Capabilities {
+        Capabilities {
+            supports_wasm,
+            supports_builtins,
+        }
     }
 
     #[test]
@@ -226,7 +232,7 @@ mod tests {
         scheduler.submit(built_in.clone());
 
         let assigned = scheduler
-            .assign(Uuid::new_v4(), &capabilities(false))
+            .assign(Uuid::new_v4(), &capabilities(false, true))
             .unwrap();
 
         assert_eq!(assigned.job_id, built_in.job_id);
@@ -239,8 +245,10 @@ mod tests {
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
 
-        let first = scheduler.assign(worker, &capabilities(false)).unwrap();
-        let second = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let first =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
+        let second =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert_eq!(first.id, second.id);
         assert_eq!(first.attempts, 1);
@@ -254,13 +262,15 @@ mod tests {
         scheduler.submit(original);
         let worker = Uuid::new_v4();
 
-        let first = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let first =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
         assert!(matches!(
             scheduler.fail(first.id, worker, first.job_id),
             Some(FailureDisposition::Retrying(_))
         ));
 
-        let second = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let second =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
         assert_eq!(second.job_id, job_id);
         assert!(matches!(
             scheduler.fail(second.id, worker, second.job_id),
@@ -274,12 +284,12 @@ mod tests {
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
 
-        scheduler.assign(worker, &capabilities(false)).unwrap();
+        scheduler.assign(worker, &capabilities(true, true)).unwrap();
         let reaped = scheduler.reap_expired();
         assert_eq!(reaped.retried.len(), 1);
         assert!(reaped.exhausted.is_empty());
 
-        scheduler.assign(worker, &capabilities(false)).unwrap();
+        scheduler.assign(worker, &capabilities(true, true)).unwrap();
         let reaped = scheduler.reap_expired();
         assert!(reaped.retried.is_empty());
         assert_eq!(reaped.exhausted.len(), 1);
@@ -291,7 +301,8 @@ mod tests {
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
         let other_worker = Uuid::new_v4();
-        let assigned = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let assigned =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert!(
             scheduler
@@ -310,7 +321,8 @@ mod tests {
         let mut scheduler = Scheduler::new(Duration::ZERO, 1).unwrap();
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
-        let assigned = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let assigned =
+            scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert!(
             scheduler
@@ -326,7 +338,7 @@ mod tests {
         let mut scheduler = Scheduler::new(Duration::from_secs(60), 2).unwrap();
         scheduler.submit(work(None));
         let worker = Uuid::new_v4();
-        scheduler.assign(worker, &capabilities(false)).unwrap();
+        scheduler.assign(worker, &capabilities(true, true)).unwrap();
 
         assert!(scheduler.heartbeat(worker));
         assert!(scheduler.reap_expired().retried.is_empty());
