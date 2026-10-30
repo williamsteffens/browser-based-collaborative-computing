@@ -13,7 +13,7 @@ use axum::{
     routing::{get, post},
 };
 use protocol::{
-    HeftWorkflow, HeftWorkflowRequest, Job, JobRequest, JobStatus, WasmModule,
+    Job, JobRequest, JobStatus, WasmModule, Workflow, WorkflowRequest,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -27,7 +27,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/modules/{hash}", get(download_module))
         .route("/jobs", post(submit_job))
-        .route("/workflows", post(submit_heft_workflow))
+        .route("/workflows", post(submit_workflow))
         .route("/jobs/status", get(list_jobs))
         .route("/jobs/{id}", get(get_job))
 }
@@ -58,11 +58,11 @@ async fn submit_job(
         .map_err(super::routes::service_error)
 }
 
-async fn submit_heft_workflow(
+async fn submit_workflow(
     State(state): State<AppState>,
-    Json(request): Json<HeftWorkflowRequest>,
-) -> Result<(StatusCode, Json<HeftWorkflow>), (StatusCode, String)> {
-    job::submit_heft_workflow(&state, request)
+    Json(request): Json<WorkflowRequest>,
+) -> Result<(StatusCode, Json<Workflow>), (StatusCode, String)> {
+    job::submit_workflow(&state, request)
         .await
         .map(|workflow| (StatusCode::CREATED, Json(workflow)))
         .map_err(super::routes::service_error)

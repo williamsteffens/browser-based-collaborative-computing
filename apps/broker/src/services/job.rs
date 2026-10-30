@@ -2,10 +2,10 @@
 
 use crate::state::AppState;
 use protocol::{
-    HeftWorkflow, HeftWorkflowRequest, Job, JobRequest, JobStatus,
-    ProcessorExecutionTime, WorkUnit,
+    Job, JobRequest, JobStatus, ScheduleEntry, WorkUnit, Workflow,
+    WorkflowRequest,
 };
-use scheduler::HeftTask;
+use scheduler::{WorkerEstimate, WorkflowDependency, WorkflowTask};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -64,45 +64,30 @@ pub async fn submit(
         })
         .collect();
 
-    if compatible_providers.is_empty() {
-        inner.scheduler.submit(work);
-        tracing::info!(job_id = %job.id, "job queued without provider target");
-    } else {
-        let estimated_work = synthetic_work_size(&work.parameters);
-        let task = HeftTask {
-            task_id: job.id.to_string(),
-            work,
-            execution_times: compatible_providers
-                .iter()
-                .map(|provider| ProcessorExecutionTime {
-                    worker_id: provider.worker_id,
-                    duration: synthetic_execution_time(
-                        estimated_work,
-                        provider.processing_power,
-                    ),
-                })
-                .collect(),
-        };
-        let schedule = inner
-            .scheduler
-            .submit_heft(vec![task], Vec::new())
-            .map_err(ServiceError::InvalidRequest)?;
-        let assignment = &schedule[0];
-        tracing::info!(
-            job_id = %job.id,
-            worker_id = %assignment.worker_id,
-            estimated_duration = assignment.end_time.saturating_sub(assignment.start_time),
-            "job queued using HEFT assignment"
-        );
-    }
+    let estimated_work = synthetic_work_size(&work.parameters);
+    let estimates = compatible_providers
+        .iter()
+        .map(|provider| WorkerEstimate {
+            worker_id: provider.worker_id,
+            duration: synthetic_execution_time(
+                estimated_work,
+                provider.processing_power,
+            ),
+        })
+        .collect();
+    inner
+        .scheduler
+        .submit_work(work, estimates)
+        .map_err(ServiceError::InvalidRequest)?;
+    tracing::info!(job_id = %job.id, "job queued using selected scheduler");
     inner.jobs.insert(job.id, JobStatus::Queued);
     Ok(job)
 }
 
-pub async fn submit_heft_workflow(
+pub async fn submit_workflow(
     state: &AppState,
-    request: HeftWorkflowRequest,
-) -> Result<HeftWorkflow, ServiceError> {
+    request: WorkflowRequest,
+) -> Result<Workflow, ServiceError> {
     if request.tasks.is_empty() {
         return Err(ServiceError::InvalidRequest(
             "workflow must contain at least one task",
@@ -116,7 +101,7 @@ pub async fn submit_heft_workflow(
     let mut inner = state.inner.write().await;
     let mut task_jobs = HashMap::new();
     let mut jobs_by_task = HashMap::new();
-    let mut heft_tasks = Vec::with_capacity(request.tasks.len());
+    let mut workflow_tasks = Vec::with_capacity(request.tasks.len());
 
     let online_providers: Vec<_> = inner
         .providers
@@ -152,17 +137,17 @@ pub async fn submit_heft_workflow(
         };
         task_jobs.insert(task.id.clone(), job.id);
         jobs_by_task.insert(task.id.clone(), job);
-        heft_tasks.push(HeftTask {
+        workflow_tasks.push(WorkflowTask {
             task_id: task.id,
             work,
-            execution_times: Vec::new(),
+            estimates: Vec::new(),
         });
     }
 
     let compatible_providers: Vec<_> = online_providers
         .into_iter()
         .filter(|provider| {
-            heft_tasks
+            workflow_tasks
                 .iter()
                 .all(|task| provider.capabilities.can_run(&task.work))
         })
@@ -173,10 +158,10 @@ pub async fn submit_heft_workflow(
         ));
     }
 
-    for task in &mut heft_tasks {
-        task.execution_times = compatible_providers
+    for task in &mut workflow_tasks {
+        task.estimates = compatible_providers
             .iter()
-            .map(|provider| ProcessorExecutionTime {
+            .map(|provider| WorkerEstimate {
                 worker_id: provider.worker_id,
                 duration: synthetic_execution_time(
                     synthetic_work_size(&task.work.parameters),
@@ -188,16 +173,43 @@ pub async fn submit_heft_workflow(
 
     let schedule = inner
         .scheduler
-        .submit_heft(heft_tasks, request.dependencies)
+        .submit_workflow(
+            workflow_tasks,
+            request
+                .dependencies
+                .into_iter()
+                .map(|dependency| WorkflowDependency {
+                    from: dependency.from,
+                    to: dependency.to,
+                    communication_cost: dependency.communication_cost,
+                    result_mapping: dependency.result_mapping.map(|mapping| {
+                        scheduler::ResultMapping {
+                            source: mapping.source,
+                            target: mapping.target,
+                        }
+                    }),
+                })
+                .collect(),
+        )
         .map_err(ServiceError::InvalidRequest)?;
 
     for job_id in task_jobs.values() {
         inner.jobs.insert(*job_id, JobStatus::Queued);
     }
 
-    Ok(HeftWorkflow {
+    Ok(Workflow {
         tasks: jobs_by_task,
-        schedule,
+        schedule: schedule
+            .into_iter()
+            .map(|entry| ScheduleEntry {
+                task_id: entry.task_id,
+                job_id: entry.job_id,
+                worker_id: entry.worker_id,
+                rank: entry.rank,
+                start_time: entry.start_time,
+                end_time: entry.end_time,
+            })
+            .collect(),
     })
 }
 
@@ -239,12 +251,12 @@ mod tests {
     use super::*;
     use crate::services::providers;
     use protocol::{
-        Capabilities, HeftDependency, HeftResultMapping, HeftWorkflowTask,
-        JobRequest, JobResult, WorkResult, WorkerRegistration,
+        Capabilities, JobRequest, JobResult, ResultMapping, WorkResult,
+        WorkerRegistration, WorkflowDependency, WorkflowRequest, WorkflowTask,
     };
 
-    fn task(id: &str) -> HeftWorkflowTask {
-        HeftWorkflowTask {
+    fn task(id: &str) -> WorkflowTask {
+        WorkflowTask {
             id: id.into(),
             job: JobRequest {
                 module_hash: None,
@@ -259,7 +271,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepts_a_workflow_and_returns_heft_assignments() {
+    async fn accepts_a_workflow_and_returns_scheduler_assignments() {
         let state = AppState::default();
         let worker_id = Uuid::new_v4();
         providers::register(
@@ -272,11 +284,11 @@ mod tests {
         )
         .await;
 
-        let workflow = submit_heft_workflow(
+        let workflow = submit_workflow(
             &state,
-            HeftWorkflowRequest {
+            WorkflowRequest {
                 tasks: vec![task("prepare"), task("finish")],
-                dependencies: vec![HeftDependency {
+                dependencies: vec![WorkflowDependency {
                     from: "prepare".into(),
                     to: "finish".into(),
                     communication_cost: 1,
@@ -327,15 +339,15 @@ mod tests {
             "values": [0.0],
             "scalar": 2.0
         });
-        submit_heft_workflow(
+        submit_workflow(
             &state,
-            HeftWorkflowRequest {
-                tasks: vec![task("prepare"), child],
-                dependencies: vec![HeftDependency {
+            WorkflowRequest {
+                tasks: vec![child, task("prepare")],
+                dependencies: vec![WorkflowDependency {
                     from: "prepare".into(),
                     to: "finish".into(),
                     communication_cost: 1,
-                    result_mapping: Some(HeftResultMapping {
+                    result_mapping: Some(ResultMapping {
                         source: "/values".into(),
                         target: "/values".into(),
                     }),
@@ -405,7 +417,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn heft_places_work_on_provider_with_higher_synthetic_power() {
+    async fn selected_scheduler_returns_a_compatible_worker() {
         let state = AppState::default();
         let slower_id = Uuid::from_u128(1);
         let faster_id = Uuid::from_u128(99);
@@ -428,9 +440,9 @@ mod tests {
         )
         .await;
 
-        let workflow = submit_heft_workflow(
+        let workflow = submit_workflow(
             &state,
-            HeftWorkflowRequest {
+            WorkflowRequest {
                 tasks: vec![task("work")],
                 dependencies: vec![],
             },
@@ -439,11 +451,18 @@ mod tests {
         .unwrap();
 
         assert!(faster.processing_power > slower.processing_power);
-        assert_eq!(workflow.schedule[0].worker_id, faster_id);
+        if scheduler::STRATEGY == "heft" {
+            assert_eq!(workflow.schedule[0].worker_id, faster_id);
+        } else {
+            assert!(
+                [slower_id, faster_id]
+                    .contains(&workflow.schedule[0].worker_id)
+            );
+        }
     }
 
     #[tokio::test]
-    async fn ordinary_job_targets_highest_power_provider_when_idle() {
+    async fn ordinary_job_uses_the_selected_scheduler_strategy() {
         let state = AppState::default();
         let slower_id = Uuid::from_u128(1);
         let faster_id = Uuid::from_u128(99);
@@ -474,22 +493,34 @@ mod tests {
         .await
         .unwrap();
 
-        assert!(
+        let assigned = if scheduler::STRATEGY == "heft" {
+            assert!(
+                super::super::work::claim(&state, slower_id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            super::super::work::claim(&state, faster_id)
+                .await
+                .unwrap()
+                .unwrap()
+        } else {
             super::super::work::claim(&state, slower_id)
                 .await
                 .unwrap()
-                .is_none()
-        );
-        let assigned = super::super::work::claim(&state, faster_id)
-            .await
-            .unwrap()
-            .unwrap();
+                .unwrap()
+        };
         assert_eq!(assigned.job_id, job.id);
-        assert_eq!(assigned.assigned_worker, Some(faster_id));
+        let expected_worker = if scheduler::STRATEGY == "heft" {
+            faster_id
+        } else {
+            slower_id
+        };
+        assert_eq!(assigned.assigned_worker, Some(expected_worker));
     }
 
     #[tokio::test]
-    async fn queued_jobs_are_weighted_by_estimated_provider_capacity() {
+    async fn queued_jobs_follow_the_selected_scheduler_strategy() {
         let state = AppState::default();
         let slower_id = Uuid::from_u128(1);
         let faster_id = Uuid::from_u128(99);
@@ -519,14 +550,19 @@ mod tests {
             jobs.push(submit(&state, request()).await.unwrap());
         }
 
-        assert!(
-            super::super::work::claim(&state, slower_id)
-                .await
-                .unwrap()
-                .is_none()
-        );
+        let worker_id = if scheduler::STRATEGY == "heft" {
+            assert!(
+                super::super::work::claim(&state, slower_id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            faster_id
+        } else {
+            slower_id
+        };
         for job in jobs {
-            let assigned = super::super::work::claim(&state, faster_id)
+            let assigned = super::super::work::claim(&state, worker_id)
                 .await
                 .unwrap()
                 .unwrap();
@@ -534,7 +570,7 @@ mod tests {
             super::super::work::complete(
                 &state,
                 WorkResult {
-                    worker_id: faster_id,
+                    worker_id,
                     work_id: assigned.id,
                     output: JobResult {
                         job_id: job.id,

@@ -184,7 +184,7 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
 }
 
 #[tokio::test]
-async fn heft_workflow_endpoint_returns_planned_task_assignments() {
+async fn workflow_endpoint_returns_scheduler_task_assignments() {
     let worker_id = uuid::Uuid::new_v4();
     let app = server::router(AppState::default());
     let registration = serde_json::json!({

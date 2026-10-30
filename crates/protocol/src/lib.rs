@@ -13,7 +13,9 @@ pub use backend::Backend;
 pub use job::{
     HeftDependency, HeftResultMapping, HeftScheduleEntry, HeftWorkflow,
     HeftWorkflowRequest, HeftWorkflowTask, Job, JobRequest, JobResult,
-    JobStatus, ProcessorExecutionTime,
+    JobStatus, ProcessorExecutionTime, ResultMapping, ScheduleEntry,
+    WorkerExecutionEstimate, Workflow, WorkflowDependency, WorkflowRequest,
+    WorkflowTask,
 };
 pub use wasm::{RpcCall, WasmModule};
 pub use work::{WorkResult, WorkUnit};

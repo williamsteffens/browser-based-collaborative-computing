@@ -3,6 +3,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "interface.rs"]
+mod interface;
+pub use interface::{
+    FailureDisposition, ReapedWork, ResultMapping, ScheduleEntry,
+    WorkflowDependency, WorkflowTask, WorkerEstimate,
+};
+
 use protocol::{
     Capabilities, HeftDependency, HeftResultMapping, HeftScheduleEntry,
     ProcessorExecutionTime, WorkUnit,
@@ -11,6 +18,7 @@ use uuid::Uuid;
 
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
+pub const STRATEGY: &str = "heft";
 
 pub struct Scheduler {
     queue: VecDeque<WorkUnit>,
@@ -35,20 +43,6 @@ struct InFlight {
 struct TaskDependency {
     parent: Uuid,
     result_mapping: Option<HeftResultMapping>,
-}
-
-pub struct ReapedWork {
-    pub retried: Vec<WorkUnit>,
-    pub exhausted: Vec<WorkUnit>,
-    pub blocked: Vec<WorkUnit>,
-}
-
-pub enum FailureDisposition {
-    Retrying(WorkUnit),
-    Exhausted {
-        work: WorkUnit,
-        blocked: Vec<WorkUnit>,
-    },
 }
 
 pub struct HeftTask {
@@ -90,6 +84,84 @@ impl Scheduler {
     /// Queues work for a compatible worker to claim.
     pub fn submit(&mut self, work: WorkUnit) {
         self.queue.push_back(work);
+    }
+
+    /// Queues a single job using HEFT when estimates are available.
+    pub fn submit_work(
+        &mut self,
+        work: WorkUnit,
+        estimates: Vec<WorkerEstimate>,
+    ) -> Result<(), &'static str> {
+        if estimates.is_empty() {
+            self.submit(work);
+            return Ok(());
+        }
+        let task_id = work.job_id.to_string();
+        self.submit_heft(
+            vec![HeftTask {
+                task_id,
+                work,
+                execution_times: estimates
+                    .into_iter()
+                    .map(|estimate| ProcessorExecutionTime {
+                        worker_id: estimate.worker_id,
+                        duration: estimate.duration,
+                    })
+                    .collect(),
+            }],
+            Vec::new(),
+        )?;
+        Ok(())
+    }
+
+    /// Plans and queues a workflow using the selected scheduler strategy.
+    pub fn submit_workflow(
+        &mut self,
+        tasks: Vec<WorkflowTask>,
+        dependencies: Vec<WorkflowDependency>,
+    ) -> Result<Vec<ScheduleEntry>, &'static str> {
+        let schedule = self.submit_heft(
+            tasks
+                .into_iter()
+                .map(|task| HeftTask {
+                    task_id: task.task_id,
+                    work: task.work,
+                    execution_times: task
+                        .estimates
+                        .into_iter()
+                        .map(|estimate| ProcessorExecutionTime {
+                            worker_id: estimate.worker_id,
+                            duration: estimate.duration,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            dependencies
+                .into_iter()
+                .map(|dependency| HeftDependency {
+                    from: dependency.from,
+                    to: dependency.to,
+                    communication_cost: dependency.communication_cost,
+                    result_mapping: dependency.result_mapping.map(|mapping| {
+                        HeftResultMapping {
+                            source: mapping.source,
+                            target: mapping.target,
+                        }
+                    }),
+                })
+                .collect(),
+        )?;
+        Ok(schedule
+            .into_iter()
+            .map(|entry| ScheduleEntry {
+                task_id: entry.task_id,
+                job_id: entry.job_id,
+                worker_id: entry.worker_id,
+                rank: entry.rank,
+                start_time: entry.start_time,
+                end_time: entry.end_time,
+            })
+            .collect())
     }
 
     fn worker_load(&self, worker: Uuid) -> u64 {
