@@ -13,7 +13,7 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
-use crate::{ProviderTransport, TransportError};
+use crate::{ProviderTransport, TransportError, http_polling::HttpPolling};
 
 /// What the provider can send.
 #[derive(Debug, Serialize, Deserialize)]
@@ -46,17 +46,19 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 pub struct WebSocketTransport {
     url: String,
     socket: Mutex<Option<Socket>>,
+    http: HttpPolling,
 }
 
 impl WebSocketTransport {
     /// Turns the broker address into the address of its /ws endpoint.
-    pub fn new(broker: &str) -> Self {
+    pub fn new(broker: &str) -> Result<Self, TransportError> {
         // http://127.0.0.1:42069  ->  ws://127.0.0.1:42069/ws
         let url = format!("{}/ws", broker.replacen("http", "ws", 1));
-        Self {
+        Ok(Self {
             url,
             socket: Mutex::new(None),
-        }
+            http: HttpPolling::new(broker)?,
+        })
     }
 
     /// Sends one message and waits for the one reply.
@@ -64,10 +66,10 @@ impl WebSocketTransport {
         &self,
         message: ProviderMessage,
     ) -> Result<BrokerMessage, TransportError> {
-        // 1. Take the lock. Only one call uses the connection at a time.
+        // Take the lock. Only one call uses the connection at a time.
         let mut guard = self.socket.lock().await;
 
-        // 2. Connect the first time, but wait at most TIMEOUT.
+        // Connect the first time, but wait at most TIMEOUT.
         if guard.is_none() {
             let connecting = tokio_tungstenite::connect_async(&self.url);
             let (socket, _) = tokio::time::timeout(TIMEOUT, connecting)
@@ -78,9 +80,7 @@ impl WebSocketTransport {
         }
         let socket = guard.as_mut().unwrap();
 
-        // 3. Send and receive. A connection error means the socket may be
-        //    broken, so drop it and let the next call connect again. An
-        //    error *reply* from the broker (404, 409) is a normal answer.
+        // Send and receive.
         let result = exchange(socket, message).await;
         if matches!(result, Err(TransportError::Connection(_))) {
             *guard = None;
@@ -169,5 +169,13 @@ impl ProviderTransport for WebSocketTransport {
     async fn submit(&self, result: &WorkResult) -> Result<(), TransportError> {
         self.call(ProviderMessage::Submit(result.clone())).await?;
         Ok(())
+    }
+
+    /// Downloads a WASM module. Same GET /modules/{hash} as the HTTP transport.
+    async fn fetch_module(
+        &self,
+        hash: &str,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.http.fetch_module(hash).await
     }
 }

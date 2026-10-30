@@ -31,7 +31,8 @@ async fn upgrade(
 
 /// Talks to one provider for as long as it stays connected.
 async fn serve(mut socket: WebSocket, state: AppState) {
-    // Filled in from the first valid message, so we know who left later.
+    // The provider on this connection, taken from its last accepted
+    // message, so we know who left when the connection closes.
     let mut worker_id = None;
 
     // 1. Wait for the next message. None means the connection is gone.
@@ -46,8 +47,14 @@ async fn serve(mut socket: WebSocket, state: AppState) {
         // 3. Parse the JSON and work out the reply.
         let reply = match serde_json::from_str::<ProviderMessage>(&text) {
             Ok(request) => {
-                worker_id = Some(sender_of(&request));
-                dispatch(&state, request).await
+                let sender = sender_of(&request);
+                let reply = dispatch(&state, request).await;
+                // A rejected request (unknown worker, ...) says nothing
+                // about who owns this connection.
+                if !matches!(reply, BrokerMessage::Error { .. }) {
+                    worker_id = Some(sender);
+                }
+                reply
             }
             Err(error) => BrokerMessage::Error {
                 status: 400,

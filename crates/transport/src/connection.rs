@@ -75,7 +75,7 @@ pub fn connect(
     match kind {
         TransportKind::HttpPolling => Ok(Box::new(HttpPolling::new(broker)?)),
         TransportKind::WebSocket => {
-            Ok(Box::new(WebSocketTransport::new(broker)))
+            Ok(Box::new(WebSocketTransport::new(broker)?))
         }
     }
 }
