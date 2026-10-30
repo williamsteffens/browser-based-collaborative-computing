@@ -5,19 +5,24 @@ use protocol::{WorkResult, WorkUnit, WorkerRegistration};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{TransportError, http_polling::HttpPolling};
+use crate::{
+    TransportError, http_polling::HttpPolling, websocket::WebSocketTransport,
+};
 
 /// Implemented transports only. Both CLIs use this parser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TransportKind {
     HttpPolling,
+    #[serde(rename = "websocket")]
+    WebSocket,
 }
 
 impl fmt::Display for TransportKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::HttpPolling => formatter.write_str("http-polling"),
+            Self::WebSocket => formatter.write_str("websocket"),
         }
     }
 }
@@ -28,10 +33,11 @@ impl FromStr for TransportKind {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "http-polling" => Ok(Self::HttpPolling),
+            "websocket" => Ok(Self::WebSocket),
             _ => Err(TransportError::Unsupported(format!(
                 concat!(
                     "transport '{}' is not implemented; ",
-                    "available: http-polling"
+                    "available: http-polling, websocket"
                 ),
                 value
             ))),
@@ -68,6 +74,9 @@ pub fn connect(
 ) -> Result<Box<dyn ProviderTransport>, TransportError> {
     match kind {
         TransportKind::HttpPolling => Ok(Box::new(HttpPolling::new(broker)?)),
+        TransportKind::WebSocket => {
+            Ok(Box::new(WebSocketTransport::new(broker)))
+        }
     }
 }
 
@@ -81,7 +90,7 @@ mod tests {
             "http-polling".parse::<TransportKind>().unwrap(),
             TransportKind::HttpPolling
         );
-        for name in ["websocket", "webtransport", "in-memory", "invalid"] {
+        for name in ["webtransport", "in-memory", "invalid"] {
             assert!(
                 name.parse::<TransportKind>()
                     .unwrap_err()

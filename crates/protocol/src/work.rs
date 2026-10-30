@@ -26,7 +26,7 @@ pub struct WorkUnit {
 }
 
 /// Identifies the exact assignment that produced a result.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkResult {
     pub worker_id: Uuid,
     pub work_id: Uuid,
