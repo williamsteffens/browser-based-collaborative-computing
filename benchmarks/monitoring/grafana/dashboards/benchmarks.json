@@ -31,7 +31,7 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "sum by (task, workers, repetition) (rate(bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\",outcome=\"success\",period=\"window\"}[10s]))",
+                    "expr": "sum by (task, workers, repetition) (rate(bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\",outcome=\"success\",period=\"window\"}[10s]) and on (experiment, task, workers, repetition, job, instance) (bbcc_benchmark_run_active == 1))",
                     "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
                 }
             ],
@@ -141,7 +141,7 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "sum by (state, task, workers, repetition) (bbcc_benchmark_broker_jobs{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"})",
+                    "expr": "sum by (state, task, workers, repetition) (bbcc_benchmark_broker_jobs{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"} and on (experiment, task, workers, repetition, job, instance) (bbcc_benchmark_run_active == 1))",
                     "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
                 }
             ],
@@ -176,7 +176,7 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "bbcc_benchmark_providers{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}",
+                    "expr": "bbcc_benchmark_providers{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"} and on (experiment, task, workers, repetition, job, instance) (bbcc_benchmark_run_active == 1)",
                     "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
                 }
             ],

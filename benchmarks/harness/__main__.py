@@ -195,6 +195,7 @@ def execute(config):
                             "measured run failed; inspect samples"
                         )
             finally:
+                metrics.providers.labels(*labels).set(0)
                 metrics.active.labels(*labels).set(0)
         manifest["status"] = "complete"
     except BaseException as error:
