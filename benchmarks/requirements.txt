@@ -1,0 +1,6 @@
+locust>=2.40,<3
+playwright>=1.56,<2
+prometheus-client>=0.22,<1
+pydantic>=2.10,<3
+PyYAML>=6,<7
+plotly>=6,<8

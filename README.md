@@ -90,6 +90,9 @@ cargo test -p runtime
 
 ## Generating Benchmark Reports 
 
+For YAML-driven end-to-end experiments with Locust, browser/native providers,
+and Prometheus/Grafana, see the [benchmark harness](benchmarks/README.md).
+
 [Criterion.rs](https://github.com/criterion-rs/criterion.rs) is used to benchmark and generate benchmark reports for the different runtime implementaitons.  
 
 Run only the runtime benchmarks

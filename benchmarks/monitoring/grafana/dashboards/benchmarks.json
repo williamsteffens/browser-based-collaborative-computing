@@ -1,0 +1,310 @@
+{
+    "uid": "bbcc-benchmarks",
+    "title": "BBCC benchmarks",
+    "schemaVersion": 39,
+    "version": 1,
+    "tags": [
+        "bbcc",
+        "benchmarks"
+    ],
+    "refresh": "5s",
+    "time": {
+        "from": "now-30m",
+        "to": "now"
+    },
+    "timezone": "browser",
+    "panels": [
+        {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Successful jobs/s (window)",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 0,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum by (task, workers, repetition) (rate(bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\",outcome=\"success\",period=\"window\"}[10s]))",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 2,
+            "type": "timeseries",
+            "title": "Observed job latency p50 / p95",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 0,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le, task, workers, repetition) (rate(bbcc_benchmark_job_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}} p95"
+                },
+                {
+                    "refId": "B",
+                    "expr": "histogram_quantile(0.50, sum by (le, task, workers, repetition) (rate(bbcc_benchmark_job_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} p50"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Failed jobs (including drain)",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 8,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum by (task, workers, repetition) (bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\",outcome=\"failure\"})",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 4,
+            "type": "timeseries",
+            "title": "Broker job states (includes warmup)",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 8,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum by (state, task, workers, repetition) (bbcc_benchmark_broker_jobs{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"})",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Online providers",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 16,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "bbcc_benchmark_providers{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Active runs / broker probe",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 16,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "bbcc_benchmark_run_active{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}",
+                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                },
+                {
+                    "refId": "B",
+                    "expr": "bbcc_benchmark_broker_probe_success{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}",
+                    "legendFormat": "{{task}} / {{workers}}w probe"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        }
+    ],
+    "templating": {
+        "list": [
+            {
+                "name": "experiment",
+                "type": "query",
+                "datasource": {
+                    "type": "prometheus",
+                    "uid": "bbcc-prometheus"
+                },
+                "query": "label_values(bbcc_benchmark_run_active, experiment)",
+                "refresh": 2,
+                "multi": true,
+                "includeAll": true,
+                "allValue": ".*",
+                "current": {
+                    "text": "All",
+                    "value": "$__all"
+                }
+            },
+            {
+                "name": "task",
+                "type": "query",
+                "datasource": {
+                    "type": "prometheus",
+                    "uid": "bbcc-prometheus"
+                },
+                "query": "label_values(bbcc_benchmark_run_active, task)",
+                "refresh": 2,
+                "multi": true,
+                "includeAll": true,
+                "allValue": ".*",
+                "current": {
+                    "text": "All",
+                    "value": "$__all"
+                }
+            },
+            {
+                "name": "workers",
+                "type": "query",
+                "datasource": {
+                    "type": "prometheus",
+                    "uid": "bbcc-prometheus"
+                },
+                "query": "label_values(bbcc_benchmark_run_active, workers)",
+                "refresh": 2,
+                "multi": true,
+                "includeAll": true,
+                "allValue": ".*",
+                "current": {
+                    "text": "All",
+                    "value": "$__all"
+                }
+            },
+            {
+                "name": "repetition",
+                "type": "query",
+                "datasource": {
+                    "type": "prometheus",
+                    "uid": "bbcc-prometheus"
+                },
+                "query": "label_values(bbcc_benchmark_run_active, repetition)",
+                "refresh": 2,
+                "multi": true,
+                "includeAll": true,
+                "allValue": ".*",
+                "current": {
+                    "text": "All",
+                    "value": "$__all"
+                }
+            }
+        ]
+    }
+}
