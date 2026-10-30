@@ -216,7 +216,10 @@ impl Scheduler {
                 let Some(value) = result.pointer(&mapping.source) else {
                     return None;
                 };
-                let Some(target) = work.parameters.pointer_mut(&mapping.target)
+                let Some(target) =
+                    work.parameters.as_mut().and_then(|parameters| {
+                        parameters.pointer_mut(&mapping.target)
+                    })
                 else {
                     return None;
                 };
@@ -492,7 +495,13 @@ fn validate_workflow<'a>(
                     "workflow result mappings must use valid JSON Pointers",
                 );
             }
-            if tasks[to].work.parameters.pointer(&mapping.target).is_none() {
+            if tasks[to]
+                .work
+                .parameters
+                .as_ref()
+                .and_then(|parameters| parameters.pointer(&mapping.target))
+                .is_none()
+            {
                 return Err(
                     "workflow result mapping target must exist in child parameters",
                 );
@@ -565,7 +574,7 @@ mod tests {
             module_hash: module_hash.map(str::to_owned),
             workload: None,
             rpc: None,
-            parameters: serde_json::Value::Null,
+            parameters: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
@@ -573,7 +582,10 @@ mod tests {
     }
 
     fn capabilities(supports_wasm: bool) -> Capabilities {
-        Capabilities { supports_wasm }
+        Capabilities {
+            supports_wasm,
+            supports_builtins: true,
+        }
     }
 
     #[test]

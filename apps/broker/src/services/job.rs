@@ -64,7 +64,7 @@ pub async fn submit(
         })
         .collect();
 
-    let estimated_work = synthetic_work_size(&work.parameters);
+    let estimated_work = synthetic_work_size(work.parameters.as_ref());
     let estimates = compatible_providers
         .iter()
         .map(|provider| WorkerEstimate {
@@ -164,7 +164,7 @@ pub async fn submit_workflow(
             .map(|provider| WorkerEstimate {
                 worker_id: provider.worker_id,
                 duration: synthetic_execution_time(
-                    synthetic_work_size(&task.work.parameters),
+                    synthetic_work_size(task.work.parameters.as_ref()),
                     provider.processing_power,
                 ),
             })
@@ -217,8 +217,10 @@ fn synthetic_execution_time(estimated_work: u64, processing_power: u64) -> u64 {
     estimated_work.div_ceil(processing_power.max(1))
 }
 
-fn synthetic_work_size(parameters: &serde_json::Value) -> u64 {
-    (parameters.to_string().len() as u64)
+fn synthetic_work_size(parameters: Option<&serde_json::Value>) -> u64 {
+    parameters
+        .map(|parameters| parameters.to_string().len() as u64)
+        .unwrap_or_default()
         .saturating_mul(1_000)
         .max(1)
 }
@@ -262,10 +264,10 @@ mod tests {
                 module_hash: None,
                 workload: Some(protocol::Workload::VectorAdd),
                 rpc: None,
-                parameters: serde_json::json!({
+                parameters: Some(serde_json::json!({
                     "a": [1.0],
                     "b": [2.0]
-                }),
+                })),
             },
         }
     }
@@ -335,10 +337,10 @@ mod tests {
 
         let mut child = task("finish");
         child.job.workload = Some(protocol::Workload::VectorScale);
-        child.job.parameters = serde_json::json!({
+        child.job.parameters = Some(serde_json::json!({
             "values": [0.0],
             "scalar": 2.0
-        });
+        }));
         submit_workflow(
             &state,
             WorkflowRequest {
@@ -390,7 +392,7 @@ mod tests {
         ));
         assert_eq!(
             second.parameters,
-            serde_json::json!({"values": [3.0], "scalar": 2.0})
+            Some(serde_json::json!({"values": [3.0], "scalar": 2.0}))
         );
         super::super::work::complete(
             &state,
@@ -412,7 +414,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             retried.parameters,
-            serde_json::json!({"values": [3.0], "scalar": 2.0})
+            Some(serde_json::json!({"values": [3.0], "scalar": 2.0}))
         );
     }
 
@@ -487,7 +489,7 @@ mod tests {
                 module_hash: None,
                 workload: Some(protocol::Workload::VectorAdd),
                 rpc: None,
-                parameters: serde_json::json!({"values": [1, 2, 3]}),
+                parameters: Some(serde_json::json!({"values": [1, 2, 3]})),
             },
         )
         .await
@@ -543,7 +545,7 @@ mod tests {
             module_hash: None,
             workload: Some(protocol::Workload::VectorAdd),
             rpc: None,
-            parameters: serde_json::json!({"values": [1, 2, 3]}),
+            parameters: Some(serde_json::json!({"values": [1, 2, 3]})),
         };
         let mut jobs = Vec::new();
         for _ in 0..5 {

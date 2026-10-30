@@ -7,7 +7,7 @@ use std::{
 mod interface;
 pub use interface::{
     FailureDisposition, ReapedWork, ResultMapping, ScheduleEntry,
-    WorkflowDependency, WorkflowTask, WorkerEstimate,
+    WorkerEstimate, WorkflowDependency, WorkflowTask,
 };
 
 use protocol::{
@@ -311,7 +311,10 @@ impl Scheduler {
                     .expect("mapped parent result pointer was validated");
                 *work
                     .parameters
-                    .pointer_mut(&mapping.target)
+                    .as_mut()
+                    .and_then(|parameters| {
+                        parameters.pointer_mut(&mapping.target)
+                    })
                     .expect("mapped child parameter pointer was validated") =
                     value.clone();
             }
@@ -585,7 +588,13 @@ fn plan_heft(
                     "HEFT result mappings must use valid JSON Pointers",
                 );
             }
-            if tasks[to].work.parameters.pointer(&mapping.target).is_none() {
+            if tasks[to]
+                .work
+                .parameters
+                .as_ref()
+                .and_then(|parameters| parameters.pointer(&mapping.target))
+                .is_none()
+            {
                 return Err(
                     "HEFT result mapping target must exist in child parameters",
                 );
@@ -837,11 +846,11 @@ mod tests {
 
         assert!(
             scheduler
-                .assign(second_worker, &capabilities(false))
+                .assign(second_worker, &capabilities(false, true))
                 .is_none()
         );
         let assigned = scheduler
-            .assign(first_worker, &capabilities(false))
+            .assign(first_worker, &capabilities(false, true))
             .unwrap();
         scheduler
             .complete(
@@ -854,7 +863,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             scheduler
-                .assign(second_worker, &capabilities(false))
+                .assign(second_worker, &capabilities(false, true))
                 .unwrap()
                 .job_id,
             second_job
@@ -880,7 +889,9 @@ mod tests {
             )
             .unwrap();
 
-        let assigned = scheduler.assign(worker, &capabilities(false)).unwrap();
+        let assigned = scheduler
+            .assign(worker, &capabilities(false, true))
+            .unwrap();
         let FailureDisposition::Exhausted { blocked, .. } = scheduler
             .fail(assigned.id, worker, assigned.job_id)
             .unwrap()
@@ -890,7 +901,11 @@ mod tests {
 
         assert_eq!(blocked.len(), 1);
         assert_eq!(blocked[0].job_id, second_job);
-        assert!(scheduler.assign(worker, &capabilities(false)).is_none());
+        assert!(
+            scheduler
+                .assign(worker, &capabilities(false, true))
+                .is_none()
+        );
     }
 
     #[test]
@@ -922,7 +937,11 @@ mod tests {
                 )
                 .is_err()
         );
-        assert!(scheduler.assign(worker, &capabilities(false)).is_none());
+        assert!(
+            scheduler
+                .assign(worker, &capabilities(false, true))
+                .is_none()
+        );
     }
 
     #[test]
