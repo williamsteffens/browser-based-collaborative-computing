@@ -5,11 +5,13 @@ from gevent import monkey
 monkey.patch_all()
 
 import json
+import signal
 import sys
 import time
 from pathlib import Path
 
 import gevent
+from gevent.event import Event
 from locust import HttpUser, task
 from locust.env import Environment
 from locust.exception import StopUser
@@ -24,6 +26,11 @@ def run(plan_path):
     started = time.time()
     deadline = time.monotonic() + duration
     samples = Path(plan["samples"]).open("w", buffering=1)
+    stopping = Event()
+    handlers = [
+        gevent.signal_handler(signum, stopping.set)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    ]
 
     class JobUser(HttpUser):
         host = plan["broker"]
@@ -52,7 +59,7 @@ def run(plan_path):
 
         @task
         def execute(self):
-            if time.monotonic() >= deadline:
+            if stopping.is_set() or time.monotonic() >= deadline:
                 raise StopUser()
             sample = {
                 "started_at": time.time(), "job_id": None,
@@ -103,7 +110,9 @@ def run(plan_path):
                 timer.cancel()
             sample["latency_seconds"] = time.perf_counter() - begin
             sample["finished_at"] = time.time()
-            sample["during_window"] = time.monotonic() <= deadline
+            sample["during_window"] = (
+                not stopping.is_set() and time.monotonic() <= deadline
+            )
             samples.write(json.dumps(sample) + "\n")
             self.environment.events.request.fire(
                 request_type="JOB", name=plan["task"]["name"],
@@ -116,7 +125,7 @@ def run(plan_path):
     runner = environment.create_local_runner()
     try:
         runner.start(load["users"], spawn_rate=load["spawn_rate"])
-        gevent.sleep(duration)
+        stopping.wait(timeout=duration)
         # Stop the ramp so it cannot create users during the drain.
         runner.spawning_greenlet.kill()
         drain_deadline = (
@@ -128,6 +137,7 @@ def run(plan_path):
             raise TimeoutError("Locust users did not drain")
         Path(plan["stats"]).write_text(json.dumps({
             "started_at": started, "window_seconds": duration,
+            "interrupted": stopping.is_set(),
             "finished_at": time.time(),
             "requests": environment.stats.serialize_stats(),
             "errors": {
@@ -136,8 +146,12 @@ def run(plan_path):
             },
         }, indent=4))
     finally:
-        runner.quit()
-        samples.close()
+        try:
+            runner.quit()
+        finally:
+            samples.close()
+            for handler in handlers:
+                handler.cancel()
 
 
 if __name__ == "__main__":

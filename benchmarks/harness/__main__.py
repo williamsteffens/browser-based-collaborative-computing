@@ -5,9 +5,11 @@ import hashlib
 import itertools
 import json
 import platform
+import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -17,6 +19,32 @@ from .config import ROOT, load_config
 from .metrics import Metrics, consume
 from .results import read_samples, summarize, write_summary
 from .stack import Stack
+
+
+class ShutdownRequested(KeyboardInterrupt):
+    def __init__(self, signum):
+        self.signum = signum
+        super().__init__(signal.Signals(signum).name)
+
+
+@contextmanager
+def shutdown_signals():
+    def stop(signum, frame):
+        # Let the first signal start cleanup without subsequent interruptions.
+        for shutdown_signal in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(shutdown_signal, signal.SIG_IGN)
+        print("Stopping harness; draining active clients...", flush=True)
+        raise ShutdownRequested(signum)
+
+    previous = {
+        signum: signal.signal(signum, stop)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 def phase(
@@ -64,28 +92,42 @@ def phase(
             cwd=ROOT, 
             stdout=logs,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         try:
             with samples_path.open() as stream:
-                while process.poll() is None:
-                    stack.check()
+                try:
+                    while process.poll() is None:
+                        stack.check()
+                        consume(stream, lambda sample: (
+                            metrics.observe(labels, sample)
+                            if name == "measured" else None
+                        ))
+                        now = time.monotonic()
+                        if now >= next_probe:
+                            metrics.snapshot(labels, config.broker.url)
+                            next_probe = now + config.monitoring.interval_seconds
+                        if now > limit:
+                            raise TimeoutError(
+                                "load process exceeded phase deadline"
+                            )
+                        time.sleep(0.1)
+                except KeyboardInterrupt:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=(
+                                config.load.job_timeout_seconds + 5
+                            ))
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                    raise
+                finally:
                     consume(stream, lambda sample: (
                         metrics.observe(labels, sample)
                         if name == "measured" else None
                     ))
-                    now = time.monotonic()
-                    if now >= next_probe:
-                        metrics.snapshot(labels, config.broker.url)
-                        next_probe = now + config.monitoring.interval_seconds
-                    if now > limit:
-                        raise TimeoutError(
-                            "load process exceeded phase deadline"
-                        )
-                    time.sleep(0.1)
-                consume(stream, lambda sample: (
-                    metrics.observe(labels, sample)
-                    if name == "measured" else None
-                ))
             if process.returncode:
                 raise RuntimeError(f"Locust phase failed; see {logs.name}")
         finally:
@@ -198,6 +240,9 @@ def execute(config):
                 metrics.providers.labels(*labels).set(0)
                 metrics.active.labels(*labels).set(0)
         manifest["status"] = "complete"
+    except KeyboardInterrupt as error:
+        manifest.update(status="interrupted", error=str(error))
+        raise
     except BaseException as error:
         manifest.update(status="failed", error=str(error))
         raise
@@ -221,7 +266,12 @@ def main():
     if args.validate:
         print(json.dumps(config.model_dump(), indent=4))
         return
-    execute(config)
+    with shutdown_signals():
+        try:
+            execute(config)
+        except KeyboardInterrupt as error:
+            print("Harness stopped; partial results saved.", flush=True)
+            raise SystemExit(128 + getattr(error, "signum", signal.SIGINT))
 
 
 if __name__ == "__main__":

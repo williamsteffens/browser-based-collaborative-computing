@@ -67,6 +67,14 @@ run warms up, drains warmup jobs, measures load, drains outstanding jobs, and
 cleans up its processes. Failed warmups or measured jobs stop the experiment
 with a nonzero exit status and retain available samples and logs.
 
+Press Ctrl+C or send SIGTERM to stop gracefully. The harness stops new job
+submissions, lets active client attempts finish within their job timeout, and
+then closes its providers and managed broker. Partial samples and logs remain;
+the manifest records `interrupted`, and the process exits with code 130 for
+Ctrl+C or 143 for SIGTERM. An interrupted phase gets no completed summary.
+Repeated stop signals are ignored during cleanup. Broker jobs abandoned by
+timed-out clients may still be unfinished when providers are closed.
+
 `load.users` is the number of concurrent submitting clients, independent of
 compute-worker counts and Locust's own distributed-worker terminology. Each
 client has at most one outstanding job. The duration includes the user ramp;

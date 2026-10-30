@@ -25,6 +25,7 @@ class Stack:
         )
         process = subprocess.Popen(
             command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         self.processes.append(process)
         self.resources.callback(self.stop_process, process)
@@ -103,6 +104,8 @@ class Stack:
         browser_type = getattr(playwright, self.config.providers.browser)
         browser = browser_type.launch(
             headless=self.config.providers.headless,
+            handle_sigint=False,
+            handle_sigterm=False,
         )
         self.resources.callback(browser.close)
         context = browser.new_context()
