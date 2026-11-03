@@ -107,7 +107,7 @@ class BrokerHandler(BaseHTTPRequestHandler):
             time.sleep(self.server.delay)
         self.respond({"Completed": {"outcome": {
             "kind": "value", "value": self.server.value,
-        }}})
+        }, "computation_seconds": 0.001}})
 
 
 class LoadTests(unittest.TestCase):
@@ -175,6 +175,9 @@ class LoadTests(unittest.TestCase):
         self.assertTrue(all(sample["during_window"] for sample in samples))
         self.assertTrue(all(
             sample["scheduling_latency_seconds"] == 0.025 for sample in samples
+        ))
+        self.assertTrue(all(
+            sample["computation_seconds"] == 0.001 for sample in samples
         ))
         self.assertGreater(stats["batch_completion_seconds"], 0)
         self.assertEqual(stats["window_seconds"],

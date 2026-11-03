@@ -79,9 +79,11 @@ async fn main() -> anyhow::Result<()> {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
+                    let mut computation_seconds = None;
                     let execution = compute::execute(
                         runtime.as_ref(), broker.as_ref(), &mut wasm_engine,
                         &work, registration.worker_id,
+                        &mut computation_seconds,
                     );
                     let outcome = {
                         tokio::pin!(execution);
@@ -117,6 +119,7 @@ async fn main() -> anyhow::Result<()> {
                         output: JobResult {
                             job_id: work.job_id,
                             outcome,
+                            computation_seconds,
                         },
                     });
 

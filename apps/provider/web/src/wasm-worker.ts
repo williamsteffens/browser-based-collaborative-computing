@@ -4,7 +4,9 @@ import type { Outcome, WorkUnit } from "./protocol";
 
 const modules = new Map<string, WebAssembly.Module>();
 
-async function execute(work: WorkUnit): Promise<number | null> {
+async function execute(
+    work: WorkUnit, record_time: (seconds: number) => void,
+): Promise<number | null> {
     if (work.execution.kind !== "numeric_rpc") {
         throw new Error("Expected a WASM module and numeric RPC call");
     }
@@ -36,7 +38,13 @@ async function execute(work: WorkUnit): Promise<number | null> {
     if (typeof fn !== "function") {
         throw new Error(`Missing function export: ${rpc.function}`);
     }
-    const value: unknown = fn(...rpc.arguments);
+    let value: unknown;
+    const started = performance.now();
+    try {
+        value = fn(...rpc.arguments);
+    } finally {
+        record_time((performance.now() - started) / 1000);
+    }
     if (value === undefined) return null;
     if (typeof value !== "number" || !Number.isFinite(value)) {
         throw new Error("RPC must return a finite number or no value");
@@ -48,15 +56,19 @@ self.onmessage = async (event: MessageEvent<{
     work: WorkUnit; worker_id: string;
 }>) => {
     let outcome: Outcome;
+    let computation_seconds: number | null = null;
+    const record_time = (seconds: number) => {
+        computation_seconds = seconds;
+    };
     try {
         const { work, worker_id } = event.data;
         outcome = work.execution.kind === "wasi_command"
-            ? await execute_command(work, worker_id)
-            : { kind: "value", value: await execute(work) };
+            ? await execute_command(work, worker_id, record_time)
+            : { kind: "value", value: await execute(work, record_time) };
     } catch (error) {
         outcome = error instanceof ResourceLimit
             ? { kind: "resource_limit", message: String(error) }
             : { kind: "trapped", message: String(error) };
     }
-    self.postMessage({ outcome });
+    self.postMessage({ outcome, computation_seconds });
 };

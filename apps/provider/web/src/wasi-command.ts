@@ -34,6 +34,7 @@ async function download(path: string, limit: number): Promise<Uint8Array> {
 
 export async function execute_command(
     work: WorkUnit, worker_id: string,
+    record_time: (seconds: number) => void,
 ): Promise<Outcome> {
     const execution = work.execution;
     if (execution.kind !== "wasi_command") throw new Error("Expected command");
@@ -123,7 +124,12 @@ export async function execute_command(
                 name === "run" || name.startsWith("wasi:cli/run@")
             ))?.[1] as { run(): void } | undefined;
             if (!entry) throw new Error("Missing WASI command entry point");
-            entry.run();
+            const started = performance.now();
+            try {
+                entry.run();
+            } finally {
+                record_time((performance.now() - started) / 1000);
+            }
         } catch (error) {
             if (!(error instanceof ComponentExit)) throw error;
             exit_code = error.code;

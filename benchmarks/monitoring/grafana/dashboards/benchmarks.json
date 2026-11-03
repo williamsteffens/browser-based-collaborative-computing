@@ -413,6 +413,46 @@
                     "placement": "bottom"
                 }
             }
+        },
+        {
+            "id": 12,
+            "type": "timeseries",
+            "title": "Computation runtime p50 / p95",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 40,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.50, sum by (le, task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_computation_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} p50"
+                },
+                {
+                    "refId": "B",
+                    "expr": "histogram_quantile(0.95, sum by (le, task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_computation_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} p95"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
         }
     ],
     "templating": {

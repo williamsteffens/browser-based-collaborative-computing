@@ -30,4 +30,7 @@ pub enum JobStatus {
 pub struct JobResult {
     pub job_id: Uuid,
     pub outcome: Outcome,
+    /// Provider-measured entry-point elapsed time, excluding initialization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computation_seconds: Option<f64>,
 }

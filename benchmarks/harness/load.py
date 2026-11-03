@@ -85,6 +85,7 @@ def run(plan_path):
                 "started_at": time.time(), "job_id": None,
                 "success": False, "error": None, "output_bytes": 0,
                 "scheduling_latency_seconds": None,
+                "computation_seconds": None,
             }
             begin = time.perf_counter()
             self.job_deadline = (
@@ -121,6 +122,9 @@ def run(plan_path):
                         if result is not None:
                             break
                     gevent.sleep(load["status_poll_interval_ms"] / 1000)
+                sample["computation_seconds"] = result.get(
+                    "computation_seconds",
+                )
                 sample["terminal_seconds"] = time.perf_counter() - begin
                 sample["output_bytes"] = check_outcome(
                     plan["task"], result["outcome"],

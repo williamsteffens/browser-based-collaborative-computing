@@ -18,7 +18,22 @@ def summarize(samples, duration):
         sample["scheduling_latency_seconds"] for sample in samples
         if sample.get("scheduling_latency_seconds") is not None
     )
+    computation = sorted(
+        sample["computation_seconds"] for sample in successes
+        if sample.get("computation_seconds") is not None
+    )
     return {
+        "computation_samples": len(computation),
+        "computation_mean_seconds": (
+            statistics.mean(computation) if computation else None
+        ),
+        "computation_median_seconds": (
+            statistics.median(computation) if computation else None
+        ),
+        "computation_p95_seconds": (
+            computation[math.ceil(len(computation) * 0.95) - 1]
+            if computation else None
+        ),
         "scheduling_samples": len(scheduling),
         "scheduling_latency_median_seconds": (
             statistics.median(scheduling) if scheduling else None

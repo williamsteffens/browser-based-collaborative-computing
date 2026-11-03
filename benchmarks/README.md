@@ -224,8 +224,7 @@ full `/jobs/status` API; increase `monitoring.interval_seconds` if this adds
 significant overhead at high job counts.
 
 Dashboard latency quantiles are bucket estimates. Raw samples and summary CSV
-provide exact per-run analysis. Provider execution time is not yet isolated
-from compilation, transfer, or other provider overhead. HTTP timings in Locust JSON include all requests and a separate
+provide exact per-run analysis. Computation timing is recorded separately from end-to-end job latency. HTTP timings in Locust JSON include all requests and a separate
 `JOB` entry; do not interpret their combined total as job throughput.
 
 Local workers share one machine's resources. Record machine/network topology for
@@ -233,6 +232,33 @@ distributed experiments. Browser polling currently sleeps one second between
 some operations and recreates its execution worker per job; interpret small
 workload latency and warmup effects accordingly. Reusing an experiment name
 reuses metric label sets, so compare reruns by time range or distinct names.
+
+### Computation runtime
+
+Rebuild both providers and the broker to collect computation timing:
+
+```bash
+cargo build --release -p broker -p provider
+npm --prefix apps/provider/web run build
+```
+
+Providers include optional `computation_seconds` in job results. Numeric RPC
+measures only the exported function call, after module download, compilation,
+instantiation, export lookup, and argument preparation. WASI measures the command
+entry point after component setup, excluding input download and output upload.
+Guest I/O and runtime work performed during the call remain included. Builtins
+measure the runtime execution call, including backend dispatch and allocation.
+These are elapsed wall-clock timings, so operating-system scheduling can affect
+them; they are not CPU instruction time.
+
+The harness saves the value in each job sample. Summaries report
+`computation_samples`, `computation_mean_seconds`, `computation_median_seconds`,
+and `computation_p95_seconds` for successful jobs, including drain completions.
+Prometheus and Grafana expose a separate computation-time histogram. Failed calls
+may retain timing in raw samples, but failures before entry, forcibly terminated
+browser workers, and older providers have no value. Missing timing stays null;
+previous results cannot recover it. Browser timer resolution may produce zero
+for very short calls.
 
 ### Scheduling, queue, and resource measurements
 

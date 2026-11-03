@@ -22,6 +22,7 @@ impl WasiView for State {
 }
 
 pub struct CommandOutput {
+    pub computation_seconds: Option<f64>,
     pub exit_code: u32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -56,6 +57,7 @@ pub fn run(
     });
     store.limiter(|state| &mut state.limits);
     store.set_epoch_deadline(1);
+    let mut computation_seconds = None;
     let result = thread::scope(|scope| {
         let (done, timer) = mpsc::channel::<()>();
         let engine = &engine;
@@ -68,7 +70,11 @@ pub fn run(
         });
         let result = (|| {
             let command = Command::instantiate(&mut store, &component, &linker)?;
-            let result = command.wasi_cli_run().call_run(&mut store)?;
+            let entry = command.wasi_cli_run();
+            let started = std::time::Instant::now();
+            let result = entry.call_run(&mut store);
+            computation_seconds = Some(started.elapsed().as_secs_f64());
+            let result = result?;
             Ok::<_, anyhow::Error>(if result.is_ok() { 0 } else { 1 })
         })();
         drop(done);
@@ -108,6 +114,7 @@ pub fn run(
     }
     Ok(CommandOutput {
         exit_code, stdout: stdout.to_vec(), stderr: stderr.to_vec(), failure,
+        computation_seconds,
     })
 }
 
@@ -132,6 +139,7 @@ mod tests {
         let success = run(&component("i32.const 0"), &[], vec![], &limits)
             .unwrap();
         assert_eq!(success.exit_code, 0);
+        assert!(success.computation_seconds.unwrap() >= 0.0);
         assert!(success.failure.is_none());
         let failure = run(&component("i32.const 1"), &[], vec![], &limits)
             .unwrap();
@@ -140,6 +148,7 @@ mod tests {
         let trap = run(&component("unreachable"), &[], vec![], &limits)
             .unwrap();
         assert!(matches!(trap.failure, Some(Outcome::Trapped { .. })));
+        assert!(trap.computation_seconds.is_some());
     }
 
     #[test]

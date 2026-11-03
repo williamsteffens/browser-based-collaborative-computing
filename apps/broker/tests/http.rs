@@ -225,6 +225,7 @@ async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
     }
     let mut result = json!({
         "worker_id": worker, "work_id": work["id"], "job_id": job["id"],
+        "computation_seconds": 0.002,
         "outcome": {"kind": "exited", "exit_code": 1,
             "stdout": blobs[0], "stderr": blobs[1]},
     });
@@ -239,7 +240,9 @@ async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
     let status = app.oneshot(Request::builder()
         .uri(format!("/jobs/{}", job["id"].as_str().unwrap()))
         .body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(response_json(status).await["Failed"]["outcome"]["exit_code"], 1);
+    let status = response_json(status).await;
+    assert_eq!(status["Failed"]["outcome"]["exit_code"], 1);
+    assert_eq!(status["Failed"]["computation_seconds"], 0.002);
 }
 
 #[tokio::test]
@@ -294,6 +297,12 @@ async fn scheduling_header_preserves_first_assignment_across_retries() {
     let body = to_bytes(running.into_body(), 4096).await.unwrap();
     assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
         json!("Running"));
+    let invalid = post_json(app.clone(), "/results", json!({
+        "worker_id": worker, "work_id": work["id"], "job_id": job["id"],
+        "computation_seconds": -1,
+        "outcome": {"kind": "value", "value": 3},
+    })).await;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
     let failed = post_json(app.clone(), "/results", json!({
         "worker_id": worker, "work_id": work["id"],
         "job_id": job["id"], "outcome": {

@@ -27,6 +27,12 @@ class Metrics:
             LABELS, registry=self.registry,
             buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120),
         )
+        self.computation = Histogram(
+            "bbcc_benchmark_computation_seconds",
+            "Successful provider entry-point elapsed time",
+            LABELS, registry=self.registry,
+            buckets=(0.00001, 0.0001, 0.001, 0.01, 0.1, 1, 10, 60, 120),
+        )
         self.scheduling = Histogram(
             "bbcc_benchmark_scheduling_seconds",
             "Broker acceptance to first assignment",
@@ -85,6 +91,9 @@ class Metrics:
         if scheduling is not None:
             self.scheduling.labels(*labels).observe(scheduling)
         if sample["success"]:
+            computation = sample.get("computation_seconds")
+            if computation is not None:
+                self.computation.labels(*labels).observe(computation)
             self.latency.labels(*labels).observe(sample["latency_seconds"])
 
     def snapshot(self, labels, base, resources=()):

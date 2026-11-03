@@ -45,6 +45,7 @@ export interface WorkResult {
     work_id: string;
     job_id: string;
     outcome: Outcome;
+    computation_seconds?: number | null;
 }
 
 export function successful(outcome: Outcome): boolean {

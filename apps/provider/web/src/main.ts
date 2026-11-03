@@ -55,7 +55,7 @@ function execute(work: WorkUnit): Promise<WorkResult> {
     });
     return new Promise((resolve) => {
         const finish = (
-            output: Pick<WorkResult, "outcome">,
+            output: Pick<WorkResult, "outcome" | "computation_seconds">,
         ) => {
             clearTimeout(timeout);
             worker?.terminate();

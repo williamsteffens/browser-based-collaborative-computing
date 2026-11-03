@@ -39,6 +39,11 @@ pub async fn complete(
     state: &AppState,
     result: WorkResult,
 ) -> Result<(), ServiceError> {
+    if result.output.computation_seconds.is_some_and(|seconds| {
+        !seconds.is_finite() || seconds < 0.0
+    }) {
+        return Err(ServiceError::InvalidRequest("invalid computation time"));
+    }
     let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
@@ -120,6 +125,7 @@ pub async fn reap_expired(state: &AppState) {
             work.job_id,
             JobStatus::Failed(JobResult {
                 job_id: work.job_id,
+                computation_seconds: None,
                 outcome: protocol::Outcome::HostError {
                     message: format!("lease expired after {} attempts", work.attempts),
                     retryable: false,
@@ -178,6 +184,7 @@ mod tests {
             work_id: work.id,
             output: JobResult {
                 job_id: work.job_id,
+                computation_seconds: None,
                 outcome: protocol::Outcome::HostError {
                     message: "test failure".into(), retryable: true,
                 },

@@ -81,6 +81,21 @@ class MeasurementTests(unittest.TestCase):
         self.assertIsNone(missing["total_worker_cpu_percent_mean"])
         self.assertIsNone(missing["queue_depth_peak"])
 
+    def test_computation_summary_excludes_failures_and_missing_values(self):
+        samples = [
+            {"success": success, "during_window": True,
+             "latency_seconds": 1, "computation_seconds": seconds}
+            for success, seconds in (
+                (True, 0), (True, 0.2), (True, None), (False, 10),
+            )
+        ]
+        result = summarize(samples, 1)
+        self.assertEqual(result["computation_samples"], 2)
+        self.assertEqual(result["computation_mean_seconds"], 0.1)
+        self.assertEqual(result["computation_median_seconds"], 0.1)
+        self.assertEqual(result["computation_p95_seconds"], 0.2)
+        self.assertIsNone(summarize([], 1)["computation_mean_seconds"])
+
     def test_scheduling_summary_includes_assigned_failed_jobs(self):
         samples = [
             {"success": success, "during_window": True,
@@ -111,9 +126,11 @@ class MeasurementTests(unittest.TestCase):
         metrics.observe(labels, {
             "success": True, "during_window": True,
             "latency_seconds": 1, "scheduling_latency_seconds": 0.25,
+            "computation_seconds": 0.001,
         })
         exported = generate_latest(metrics.registry).decode()
         self.assertIn("bbcc_benchmark_scheduling_seconds_count", exported)
+        self.assertIn("bbcc_benchmark_computation_seconds_count", exported)
         self.assertIn("bbcc_benchmark_worker_cpu_percent", exported)
         self.assertIn("bbcc_benchmark_worker_memory_rss_bytes", exported)
         with patch("benchmarks.harness.metrics.get_json", side_effect=OSError):

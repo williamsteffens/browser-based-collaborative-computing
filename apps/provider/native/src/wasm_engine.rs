@@ -7,7 +7,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use wasmtime::{
     Config, Engine, Instance, Module, Store, StoreLimits, StoreLimitsBuilder,
@@ -23,6 +23,7 @@ pub struct WasmEngine {
     modules: HashMap<String, Module>,
     insertion_order: VecDeque<String>,
     timeout: Duration,
+    pub computation_seconds: Option<f64>,
 }
 
 impl WasmEngine {
@@ -35,6 +36,7 @@ impl WasmEngine {
             modules: HashMap::new(),
             insertion_order: VecDeque::new(),
             timeout,
+            computation_seconds: None,
         })
     }
 
@@ -69,6 +71,7 @@ impl WasmEngine {
     }
 
     pub fn call(&mut self, hash: &str, rpc: &RpcCall) -> Result<Value> {
+        self.computation_seconds = None;
         let module = self
             .modules
             .get(hash)
@@ -93,7 +96,9 @@ impl WasmEngine {
                 }
             });
             // Instantiation can execute a start function, so it also needs the watchdog.
-            let result = invoke(&mut store, module, rpc);
+            let result = invoke(
+                &mut store, module, rpc, &mut self.computation_seconds,
+            );
             drop(finished);
             result.map_err(|error| {
                 if matches!(error.downcast_ref::<Trap>(), Some(Trap::Interrupt))
@@ -113,6 +118,7 @@ fn invoke(
     store: &mut Store<StoreLimits>,
     module: &Module,
     rpc: &RpcCall,
+    computation_seconds: &mut Option<f64>,
 ) -> Result<Value> {
     let instance = Instance::new(&mut *store, module, &[])?;
     let function =
@@ -160,7 +166,10 @@ fn invoke(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut output = vec![Val::I32(0); results.len()];
-    function.call(&mut *store, &arguments, &mut output)?;
+    let started = Instant::now();
+    let result = function.call(&mut *store, &arguments, &mut output);
+    *computation_seconds = Some(started.elapsed().as_secs_f64());
+    result?;
     let value = match output.first() {
         None => return Ok(Value::Null),
         Some(Val::I32(value)) => return Ok(Value::from(*value)),
@@ -208,6 +217,7 @@ mod tests {
             engine.call("module", &rpc("add", json!([2, 3]))).unwrap(),
             json!(5)
         );
+        assert!(engine.computation_seconds.unwrap() >= 0.0);
         assert_eq!(
             engine
                 .call("module", &rpc("add", json!([4294967295.9, 2])))
@@ -263,7 +273,9 @@ mod tests {
         ] {
             assert!(engine.call("module", &call).is_err(), "{}", call.function);
         }
+        assert!(engine.computation_seconds.is_some());
         assert!(engine.call("unknown", &rpc("arg", json!([1]))).is_err());
+        assert!(engine.computation_seconds.is_none());
     }
 
     #[test]
