@@ -24,6 +24,7 @@ pub async fn register(
         capabilities: request.capabilities,
         status: WorkerStatus::Online,
         last_heartbeat: now(),
+        resources: request.resources,
     };
     state
         .inner
