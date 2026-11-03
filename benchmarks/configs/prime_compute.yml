@@ -1,0 +1,70 @@
+name: primes-browser-scaling-benchmark
+
+experiment:
+  repetitions: 1
+  warmup_seconds: 30
+  workers: [1, 2, 4, 8]
+  concurrent_clients: [16]
+  # Clients start together and wait for each job before submitting another.
+  load_model: closed_loop
+  continue_on_job_failure: true
+  # choose exactly one stopping condition
+  # for computation-heavy jobs:
+  jobs_per_run: 128
+  # for stress tests:
+  # duration_seconds: 120
+
+  job_timeout_seconds: 60
+  status_poll_interval_ms: 250
+
+broker:
+  url: http://127.0.0.1:42069
+  managed: true
+
+providers:
+  kind: browser
+  transport: http-polling
+  browser: chromium
+  headless: true
+
+tasks:
+  - name: primes-1k
+    execution: numeric_rpc
+    module: example-jobs/primes/c++/primes.wasm
+    function: count_primes
+    arguments: [1000]
+    expected_value: 168
+
+  - name: primes-10k
+    execution: numeric_rpc
+    module: example-jobs/primes/c++/primes.wasm
+    function: count_primes
+    arguments: [10000]
+    expected_value: 1229
+
+  - name: primes-100k
+    execution: numeric_rpc
+    module: example-jobs/primes/c++/primes.wasm
+    function: count_primes
+    arguments: [100000]
+    expected_value: 9592
+
+  - name: primes-1m
+    execution: numeric_rpc
+    module: example-jobs/primes/c++/primes.wasm
+    function: count_primes
+    arguments: [1000000]
+    expected_value: 78498
+
+measurement:
+  include_uploads: false
+  include_output_download: true
+
+monitoring:
+  host: 0.0.0.0
+  port: 9464
+  interval_seconds: 2
+  final_scrape_seconds: 6
+
+output:
+  directory: benchmark-results

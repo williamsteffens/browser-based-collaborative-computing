@@ -24,6 +24,10 @@ pub async fn claim(
         tracing::debug!(%worker_id, "no queued work available");
         return Ok(None);
     };
+    if let Some(timing) = inner.job_timings.get_mut(&work.job_id) {
+        let elapsed = timing.accepted_at.elapsed().as_secs_f64();
+        timing.scheduling_latency_seconds.get_or_insert(elapsed);
+    }
     inner.jobs.insert(work.job_id, JobStatus::Running);
     tracing::info!(%worker_id, work_id = %work.id, job_id = %work.job_id,
         "work assigned");

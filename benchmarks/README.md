@@ -27,7 +27,7 @@ Builds happen explicitly before the experiment and are never timed.
 
 ```bash
 docker compose -f benchmarks/monitoring/compose.yml up -d
-python -m benchmarks.harness --config benchmarks/configs/scaling.yml
+python -m benchmarks.harness --config benchmarks/configs/prime_compute.yml
 ```
 
 - Grafana: <http://localhost:3000>, initial login `admin` / `admin`.
@@ -50,22 +50,60 @@ Desktop / WSL networking must allow containers to reach the runner's host.
 
 ## Configuration
 
-See [configs/scaling.yml](configs/scaling.yml) for a complete example. Validate
+See [configs/prime_compute.yml](configs/prime_compute.yml) for a complete example. Validate
 without starting processes:
 
 ```bash
 python -m benchmarks.harness \
-    --config benchmarks/configs/scaling.yml --validate
+    --config benchmarks/configs/prime_compute.yml --validate
 ```
 
 Paths inside YAML resolve from the repository root. Unknown keys, unavailable
 input files, unsupported transports, and incompatible tasks fail validation.
 
-`workers: [1, 2, 4, 8]` and two `tasks` with `repetitions: 3` produce 24 runs.
-Runs execute sequentially, each with a fresh broker and fresh providers. Each
-run warms up, drains warmup jobs, measures load, drains outstanding jobs, and
-cleans up its processes. Failed warmups or measured jobs stop the experiment
-with a nonzero exit status and retain available samples and logs.
+Run controls live under `experiment`:
+
+```yaml
+experiment:
+    repetitions: 3
+    warmup_seconds: 30
+    workers: [1, 2, 4, 8]
+    concurrent_clients: [1, 16]
+    load_model: closed_loop
+    jobs_per_run: 128
+    # duration_seconds: 120
+    job_timeout_seconds: 60
+    status_poll_interval_ms: 250
+    continue_on_job_failure: false
+```
+
+Choose exactly one stopping condition: `jobs_per_run` or `duration_seconds`.
+The job limit counts attempts across all clients, including failed submissions
+and failed jobs; it is not a per-client limit. Fixed batches measure the same
+number of attempts at each worker count. Duration runs submit until the time
+limit, then drain outstanding attempts.
+
+Each task × worker count × client count × repetition is an independent run.
+The example above with two tasks produces 48 runs. The checked-in config has
+four tasks, four worker counts, one client count, and one repetition: 16 runs.
+Runs execute sequentially, each with a fresh broker and fresh providers.
+
+Every run starts all configured clients together, without a configured ramp.
+Warmup uses the selected task and client count for `warmup_seconds`, stops
+submissions, and drains before measurement. Warmup samples are validated but
+excluded from measured summaries and job metrics. The same broker and providers
+stay alive between phases; measured timers and attempt counters start afresh.
+If timed-out warmup clients leave broker jobs active, the runner waits up to
+another `job_timeout_seconds` for the broker to drain and fails if it cannot.
+Warmup does not guarantee a persistent WASM cache: browser providers currently
+recreate their execution worker per job.
+
+With `continue_on_job_failure: false`, the first observed job failure stops new
+submissions, drains active attempts, saves available results, and stops the
+experiment with a nonzero exit status. With `true`, job failures are recorded
+and remaining attempts/runs continue, including after warmup job failures.
+An experiment marked `complete` can therefore contain failed jobs; inspect
+failure counts and rates. Infrastructure failures still stop the experiment.
 
 Press Ctrl+C or send SIGTERM to stop gracefully. The harness stops new job
 submissions, lets active client attempts finish within their job timeout, and
@@ -75,17 +113,16 @@ Ctrl+C or 143 for SIGTERM. An interrupted phase gets no completed summary.
 Repeated stop signals are ignored during cleanup. Broker jobs abandoned by
 timed-out clients may still be unfinished when providers are closed.
 
-`load.users` is the number of concurrent submitting clients, independent of
-compute-worker counts and Locust's own distributed-worker terminology. Each
-client has at most one outstanding job. The duration includes the user ramp;
-choose a spawn rate and duration that allow the desired concurrency to be
-reached. Warmup and measurement use separate Locust processes, with the same
-providers kept alive between them.
+`experiment.concurrent_clients` is a list of simultaneous submitting-client
+counts, independent of compute-worker counts and Locust's own distributed-worker
+terminology. Only `closed_loop` is supported: each client waits for its job
+before submitting another. Warmup and measurement use separate Locust processes.
 
 `broker.managed: false` connects to an existing broker and still launches the
 specified providers. The broker must have no registered providers, and only
-one task/count/repetition is supported in this mode because broker state and
-provider registrations cannot be reset through the current API. The harness
+one task/worker-count/client-count/repetition is supported in this mode because
+broker state and provider registrations cannot be reset through the current API.
+The harness
 never terminates an external broker. Existing job state appears in its status
 metrics. Prefer managed mode for experiments.
 
@@ -137,11 +174,13 @@ Each experiment creates a timestamped directory under `benchmark-results/`:
 ```text
 manifest.json
 summary.csv
-primes-small-1w-r1/
+primes-1k-1w-16c-r1/
     broker.log
     warmup.jsonl
     warmup-locust.json
+    warmup-system.jsonl
     measured.jsonl
+    measured-system.jsonl
     measured-locust.json
     measured-plan.json
     summary.json
@@ -161,32 +200,78 @@ preserve the exact submitted contract.
   part of the job. Repeated content hashes can still benefit from caching.
 - WASI requires `include_output_download: true` for correctness validation.
   Numeric RPC and builtin results already arrive in the status response.
-- Throughput counts successful, validated completions inside the measurement
-  window divided by its configured duration. Drain successes are separate.
+- Duration-run throughput counts successful, validated completions inside the
+  measurement window divided by its configured duration. Drain successes are
+  separate.
+- Fixed-batch throughput divides all validated successes by elapsed time from
+  measured-phase start to the final attempt's completion. All batch completions
+  count inside the window. `batch_completion_seconds` records this elapsed time
+  and is empty for duration runs. A stopped batch can contain fewer attempts.
+- `failure_rate` is failed attempts divided by all recorded attempts, including
+  drain attempts. Summaries include the configured `concurrent_clients`.
 - Median and nearest-rank p95 use all successful measured-phase jobs,
   including drain completions. Failures remain in raw samples and counts.
-- Each job has a client deadline. A deadline does not cancel broker work;
-  failed runs stop and tear down the managed stack.
+- Each job has a client deadline. A deadline does not cancel broker work.
+  `continue_on_job_failure` controls whether failures stop the experiment;
+  managed stacks are torn down at the end of each run.
 
 Grafana shows successful completion rate, observed latency histograms,
 failures, online providers, broker job-state counts, and probe health. Labels
-include experiment, task, worker count, and repetition; individual job IDs
-remain in JSONL. Warmup job samples are excluded from job counters/histograms,
+include experiment, task, worker count, client count, and repetition;
+individual job IDs remain in JSONL. Warmup job samples are excluded from job counters/histograms,
 but broker state snapshots include warmup jobs. Snapshot collection reads the
 full `/jobs/status` API; increase `monitoring.interval_seconds` if this adds
 significant overhead at high job counts.
 
 Dashboard latency quantiles are bucket estimates. Raw samples and summary CSV
-provide exact per-run analysis. Metrics do not separate execution time from
-queueing or measure host CPU/memory; that needs provider instrumentation or a
-host exporter. HTTP timings in Locust JSON include all requests and a separate
+provide exact per-run analysis. Provider execution time is not yet isolated
+from compilation, transfer, or other provider overhead. HTTP timings in Locust JSON include all requests and a separate
 `JOB` entry; do not interpret their combined total as job throughput.
 
-Local tabs share one machine's resources. Record machine/network topology for
+Local workers share one machine's resources. Record machine/network topology for
 distributed experiments. Browser polling currently sleeps one second between
 some operations and recreates its execution worker per job; interpret small
 workload latency and warmup effects accordingly. Reusing an experiment name
 reuses metric label sets, so compare reruns by time range or distinct names.
+
+### Scheduling, queue, and resource measurements
+
+Rebuild the broker after updating: `cargo build --release -p broker`.
+The broker measures scheduling latency with a monotonic clock from acceptance
+into its queue to the first assignment. Retries and repeated claims preserve
+that first value. Job status responses carry it in
+`x-scheduling-latency-seconds`, so no extra per-job request is needed.
+The harness saves `scheduling_latency_seconds` on each observed assigned job,
+and scheduling sample count, median, and p95 in summaries. Unassigned jobs or
+older brokers have no scheduling value; missing values stay empty, not zero.
+This is queue-to-assignment latency, not the scheduler function's runtime.
+
+Each phase saves timestamped queue depth, broker job-state counts, and per-worker
+CPU/memory in `warmup-system.jsonl` or `measured-system.jsonl`, even without
+Prometheus. Sampling uses `monitoring.interval_seconds`, plus a final sample.
+Measured summaries include queue depth and total worker CPU/memory sample means,
+peaks, and valid sample counts. These summaries include the drain period.
+Warmup system samples remain separate. Means average valid sampling points;
+peaks are sampled peaks and can miss brief spikes.
+
+Worker CPU measures the provider process tree; 100% means one CPU core, so
+multithreaded workers can exceed 100%. Worker memory is summed resident set size
+(RSS) across the tree, in bytes. Shared pages can be counted by multiple
+processes. These are process resource measurements, not WASM-only memory or
+machine-wide utilization. CPU sampling can miss subprocesses that start and
+exit entirely between samples. Failed measurements are recorded as unavailable
+with null values and errors, rather than as zero usage.
+
+Native workers include the provider and its descendants. Browser workers now
+use one dedicated browser instance per provider, including that browser's
+subprocesses; the shared Playwright driver is excluded. This changes browser
+memory overhead compared with the previous shared-browser/tab setup, so rerun
+baselines before comparing resource or scaling results. The harness monitors
+only the local processes it launches.
+
+Grafana includes scheduling latency, queue depth, per-worker CPU and memory,
+and failure-rate panels. Failure rate includes submission errors, timeouts,
+incorrect results, and broker-reported failures, divided by recorded attempts.
 
 ## Offline report after a run
 

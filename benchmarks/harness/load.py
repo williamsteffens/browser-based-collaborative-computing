@@ -21,14 +21,29 @@ from .client import check_outcome, prepare
 
 def run(plan_path):
     plan = json.loads(Path(plan_path).read_text())
-    load = plan["load"]
+    load = plan["experiment"]
     duration = plan["duration"]
+    job_limit = plan["jobs_per_run"]
+    users = plan["concurrent_clients"]
     started = time.time()
-    deadline = time.monotonic() + duration
+    begin_phase = time.monotonic()
+    deadline = (
+        begin_phase + duration if duration is not None else float("inf")
+    )
+    submitted = 0
+    completed = 0
+    last_completion = begin_phase
+    aborted = False
     samples = Path(plan["samples"]).open("w", buffering=1)
     stopping = Event()
+    phase_done = Event()
+
+    def stop():
+        stopping.set()
+        phase_done.set()
+
     handlers = [
-        gevent.signal_handler(signum, stopping.set)
+        gevent.signal_handler(signum, stop)
         for signum in (signal.SIGINT, signal.SIGTERM)
     ]
 
@@ -59,11 +74,17 @@ def run(plan_path):
 
         @task
         def execute(self):
-            if stopping.is_set() or time.monotonic() >= deadline:
+            nonlocal submitted, completed, aborted, last_completion
+            if (stopping.is_set() or aborted
+                    or time.monotonic() >= deadline
+                    or (job_limit is not None and submitted >= job_limit)):
                 raise StopUser()
+            # Reserve an attempt before yielding to another client.
+            submitted += 1
             sample = {
                 "started_at": time.time(), "job_id": None,
                 "success": False, "error": None, "output_bytes": 0,
+                "scheduling_latency_seconds": None,
             }
             begin = time.perf_counter()
             self.job_deadline = (
@@ -88,7 +109,13 @@ def run(plan_path):
                 )
                 sample["job_id"] = job["id"]
                 while True:
-                    status = self.call(f"/jobs/{job['id']}").json()
+                    response = self.call(f"/jobs/{job['id']}")
+                    timing = response.headers.get(
+                        "x-scheduling-latency-seconds",
+                    )
+                    if timing is not None:
+                        sample["scheduling_latency_seconds"] = float(timing)
+                    status = response.json()
                     if isinstance(status, dict):
                         result = status.get("Completed", status.get("Failed"))
                         if result is not None:
@@ -111,9 +138,17 @@ def run(plan_path):
             sample["latency_seconds"] = time.perf_counter() - begin
             sample["finished_at"] = time.time()
             sample["during_window"] = (
-                not stopping.is_set() and time.monotonic() <= deadline
+                not stopping.is_set()
+                and (job_limit is not None or time.monotonic() <= deadline)
             )
             samples.write(json.dumps(sample) + "\n")
+            last_completion = time.monotonic()
+            completed += 1
+            if not sample["success"] and not load["continue_on_job_failure"]:
+                aborted = True
+                phase_done.set()
+            if job_limit is not None and completed == job_limit:
+                phase_done.set()
             self.environment.events.request.fire(
                 request_type="JOB", name=plan["task"]["name"],
                 response_time=sample["latency_seconds"] * 1000,
@@ -124,9 +159,10 @@ def run(plan_path):
     environment = Environment(user_classes=[JobUser])
     runner = environment.create_local_runner()
     try:
-        runner.start(load["users"], spawn_rate=load["spawn_rate"])
-        stopping.wait(timeout=duration)
-        # Stop the ramp so it cannot create users during the drain.
+        runner.start(users, spawn_rate=users)
+        phase_done.wait(timeout=duration)
+        # Stop submissions before draining outstanding attempts.
+        deadline = min(deadline, time.monotonic())
         runner.spawning_greenlet.kill()
         drain_deadline = (
             time.monotonic() + load["job_timeout_seconds"] + 2
@@ -135,8 +171,12 @@ def run(plan_path):
             gevent.sleep(0.05)
         if runner.user_count:
             raise TimeoutError("Locust users did not drain")
+        elapsed = last_completion - begin_phase
+        window = duration if duration is not None and not aborted else elapsed
         Path(plan["stats"]).write_text(json.dumps({
-            "started_at": started, "window_seconds": duration,
+            "started_at": started, "window_seconds": window,
+            "batch_completion_seconds": elapsed if job_limit else None,
+            "submitted": submitted, "aborted": aborted,
             "interrupted": stopping.is_set(),
             "finished_at": time.time(),
             "requests": environment.stats.serialize_stats(),

@@ -8,7 +8,7 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
-    http::{StatusCode, header},
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -48,11 +48,16 @@ pub async fn list_jobs(
 pub async fn get_job(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
-) -> Result<Json<JobStatus>, StatusCode> {
-    job::get(&state, id)
-        .await
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+) -> Result<Response, StatusCode> {
+    let status = job::get(&state, id).await.ok_or(StatusCode::NOT_FOUND)?;
+    let mut response = Json(status).into_response();
+    if let Some(seconds) = job::scheduling_latency(&state, id).await {
+        response.headers_mut().insert(
+            "x-scheduling-latency-seconds",
+            HeaderValue::from_str(&seconds.to_string()).unwrap(),
+        );
+    }
+    Ok(response)
 }
 
 async fn submit_job(

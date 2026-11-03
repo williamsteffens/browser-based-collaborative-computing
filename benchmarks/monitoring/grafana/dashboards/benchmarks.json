@@ -31,8 +31,8 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "sum by (task, workers, repetition) (rate(bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\",outcome=\"success\",period=\"window\"}[10s]) and on (experiment, task, workers, repetition, job, instance) (bbcc_benchmark_run_active == 1))",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                    "expr": "sum by (task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\",outcome=\"success\",period=\"window\"}[10s]) and on (experiment, task, workers, concurrent_clients, repetition, job, instance) (bbcc_benchmark_run_active == 1))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} {{state}}"
                 }
             ],
             "fieldConfig": {
@@ -66,13 +66,13 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "histogram_quantile(0.95, sum by (le, task, workers, repetition) (rate(bbcc_benchmark_job_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}[30s])))",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}} p95"
+                    "expr": "histogram_quantile(0.95, sum by (le, task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_job_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} {{state}} p95"
                 },
                 {
                     "refId": "B",
-                    "expr": "histogram_quantile(0.50, sum by (le, task, workers, repetition) (rate(bbcc_benchmark_job_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}[30s])))",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} p50"
+                    "expr": "histogram_quantile(0.50, sum by (le, task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_job_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} p50"
                 }
             ],
             "fieldConfig": {
@@ -106,8 +106,8 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "sum by (task, workers, repetition) (bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\",outcome=\"failure\"})",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                    "expr": "sum by (task, workers, concurrent_clients, repetition) (bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\",outcome=\"failure\"})",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} {{state}}"
                 }
             ],
             "fieldConfig": {
@@ -141,8 +141,8 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "sum by (state, task, workers, repetition) (bbcc_benchmark_broker_jobs{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"} and on (experiment, task, workers, repetition, job, instance) (bbcc_benchmark_run_active == 1))",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                    "expr": "sum by (state, task, workers, concurrent_clients, repetition) (bbcc_benchmark_broker_jobs{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"} and on (experiment, task, workers, concurrent_clients, repetition, job, instance) (bbcc_benchmark_run_active == 1))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} {{state}}"
                 }
             ],
             "fieldConfig": {
@@ -176,8 +176,8 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "bbcc_benchmark_providers{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"} and on (experiment, task, workers, repetition, job, instance) (bbcc_benchmark_run_active == 1)",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                    "expr": "bbcc_benchmark_providers{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"} and on (experiment, task, workers, concurrent_clients, repetition, job, instance) (bbcc_benchmark_run_active == 1)",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} {{state}}"
                 }
             ],
             "fieldConfig": {
@@ -211,18 +211,198 @@
             "targets": [
                 {
                     "refId": "A",
-                    "expr": "bbcc_benchmark_run_active{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}",
-                    "legendFormat": "{{task}} / {{workers}}w / r{{repetition}} {{state}}"
+                    "expr": "bbcc_benchmark_run_active{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} {{state}}"
                 },
                 {
                     "refId": "B",
-                    "expr": "bbcc_benchmark_broker_probe_success{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",repetition=~\"$repetition\"}",
-                    "legendFormat": "{{task}} / {{workers}}w probe"
+                    "expr": "bbcc_benchmark_broker_probe_success{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c probe"
                 }
             ],
             "fieldConfig": {
                 "defaults": {
                     "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 7,
+            "type": "timeseries",
+            "title": "Scheduling latency p50 / p95",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 24,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.50, sum by (le, task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_scheduling_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} p50"
+                },
+                {
+                    "refId": "B",
+                    "expr": "histogram_quantile(0.95, sum by (le, task, workers, concurrent_clients, repetition) (rate(bbcc_benchmark_scheduling_seconds_bucket{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}[30s])))",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} p95"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "s",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 8,
+            "type": "timeseries",
+            "title": "Queue depth",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 24,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "bbcc_benchmark_broker_jobs{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\",state=\"Queued\"} and on (experiment, task, workers, concurrent_clients, repetition, job, instance) (bbcc_benchmark_run_active == 1)",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 9,
+            "type": "timeseries",
+            "title": "Worker CPU (100% = one core)",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 32,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "bbcc_benchmark_worker_cpu_percent{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"} and on (experiment, task, workers, concurrent_clients, repetition, job, instance) (bbcc_benchmark_run_active == 1)",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} / {{worker}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percent",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 10,
+            "type": "timeseries",
+            "title": "Worker process-tree resident memory",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 12,
+                "y": 32,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "bbcc_benchmark_worker_memory_rss_bytes{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"} and on (experiment, task, workers, concurrent_clients, repetition, job, instance) (bbcc_benchmark_run_active == 1)",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}} / {{worker}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom"
+                }
+            }
+        },
+        {
+            "id": 11,
+            "type": "timeseries",
+            "title": "Failure rate (including drain)",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "bbcc-prometheus"
+            },
+            "gridPos": {
+                "x": 0,
+                "y": 40,
+                "w": 12,
+                "h": 8
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum by (task, workers, concurrent_clients, repetition) (bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\",outcome=\"failure\"}) / clamp_min(sum by (task, workers, concurrent_clients, repetition) (bbcc_benchmark_jobs_total{experiment=~\"$experiment\",task=~\"$task\",workers=~\"$workers\",concurrent_clients=~\"$concurrent_clients\",repetition=~\"$repetition\"}), 1)",
+                    "legendFormat": "{{task}} / {{workers}}w / {{concurrent_clients}}c / r{{repetition}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percentunit",
                     "min": 0
                 },
                 "overrides": []
@@ -279,6 +459,23 @@
                     "uid": "bbcc-prometheus"
                 },
                 "query": "label_values(bbcc_benchmark_run_active, workers)",
+                "refresh": 2,
+                "multi": true,
+                "includeAll": true,
+                "allValue": ".*",
+                "current": {
+                    "text": "All",
+                    "value": "$__all"
+                }
+            },
+            {
+                "name": "concurrent_clients",
+                "type": "query",
+                "datasource": {
+                    "type": "prometheus",
+                    "uid": "bbcc-prometheus"
+                },
+                "query": "label_values(bbcc_benchmark_run_active, concurrent_clients)",
                 "refresh": 2,
                 "multi": true,
                 "includeAll": true,

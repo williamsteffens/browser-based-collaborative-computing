@@ -1,6 +1,7 @@
 """Expose live benchmark samples and sampled broker state to Prometheus."""
 
 import json
+import time
 
 from prometheus_client import (
     CollectorRegistry, Counter, Gauge, Histogram, start_http_server,
@@ -9,7 +10,9 @@ from prometheus_client import (
 from .client import get_json
 
 
-LABELS = ("experiment", "task", "workers", "repetition")
+LABELS = (
+    "experiment", "task", "workers", "concurrent_clients", "repetition",
+)
 
 
 class Metrics:
@@ -23,6 +26,28 @@ class Metrics:
             "bbcc_benchmark_job_seconds", "Successful observed job latency",
             LABELS, registry=self.registry,
             buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120),
+        )
+        self.scheduling = Histogram(
+            "bbcc_benchmark_scheduling_seconds",
+            "Broker acceptance to first assignment",
+            LABELS, registry=self.registry,
+            buckets=(0.001, 0.01, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 120),
+        )
+        worker_labels = LABELS + ("worker",)
+        self.cpu = Gauge(
+            "bbcc_benchmark_worker_cpu_percent",
+            "Provider process-tree CPU percent; 100 is one core",
+            worker_labels, registry=self.registry,
+        )
+        self.memory = Gauge(
+            "bbcc_benchmark_worker_memory_rss_bytes",
+            "Provider process-tree summed resident memory",
+            worker_labels, registry=self.registry,
+        )
+        self.resources_available = Gauge(
+            "bbcc_benchmark_worker_resources_available",
+            "Whether the latest provider resource sample succeeded",
+            worker_labels, registry=self.registry,
         )
         self.state = Gauge(
             "bbcc_benchmark_broker_jobs", "Sampled broker job state",
@@ -56,10 +81,29 @@ class Metrics:
         outcome = "success" if sample["success"] else "failure"
         period = "window" if sample["during_window"] else "drain"
         self.jobs.labels(*labels, outcome, period).inc()
+        scheduling = sample.get("scheduling_latency_seconds")
+        if scheduling is not None:
+            self.scheduling.labels(*labels).observe(scheduling)
         if sample["success"]:
             self.latency.labels(*labels).observe(sample["latency_seconds"])
 
-    def snapshot(self, labels, base):
+    def snapshot(self, labels, base, resources=()):
+        sample = {
+            "sampled_at": time.time(),
+            "broker_available": False, "queue_depth": None,
+            "job_states": None, "workers": list(resources),
+        }
+        for worker in sample["workers"]:
+            values = (*labels, worker["worker"])
+            self.resources_available.labels(*values).set(worker["available"])
+            self.cpu.labels(*values).set(
+                worker["cpu_percent"]
+                if worker["cpu_percent"] is not None else float("nan")
+            )
+            self.memory.labels(*values).set(
+                worker["memory_rss_bytes"]
+                if worker["memory_rss_bytes"] is not None else float("nan")
+            )
         try:
             statuses = get_json(base, "/jobs/status").values()
             providers = get_json(base, "/providers/status")
@@ -76,8 +120,13 @@ class Metrics:
                 provider["status"] == "Online" for provider in providers
             ))
             self.probe.labels(*labels).set(1)
+            sample.update(
+                broker_available=True, queue_depth=counts["Queued"],
+                job_states=counts,
+            )
         except (OSError, ValueError, KeyError, TypeError):
             self.probe.labels(*labels).set(0)
+        return sample
 
     def close(self):
         self.server.shutdown()

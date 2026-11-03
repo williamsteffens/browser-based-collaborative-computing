@@ -14,10 +14,12 @@ from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
-from .client import prepare, request
+from .client import get_json, prepare, request
 from .config import ROOT, load_config
 from .metrics import Metrics, consume
-from .results import read_samples, summarize, write_summary
+from .results import (
+    read_samples, summarize, summarize_system, write_summary,
+)
 from .stack import Stack
 
 
@@ -55,7 +57,9 @@ def phase(
     duration,
     stack,
     metrics,
-    labels
+    labels,
+    clients,
+    jobs_per_run=None,
 ):
     samples_path = directory / f"{name}.jsonl"
     samples_path.touch()
@@ -68,7 +72,9 @@ def phase(
         "broker": config.broker.url,
         "task": task,
         "payload": payload,
-        "load": config.load.model_dump(),
+        "experiment": config.experiment.model_dump(),
+        "concurrent_clients": clients,
+        "jobs_per_run": jobs_per_run,
         "duration": duration,
         "measurement": config.measurement.model_dump(),
         "samples": str(samples_path),
@@ -76,12 +82,22 @@ def phase(
     }
     plan_path = directory / f"{name}-plan.json"
     plan_path.write_text(json.dumps(plan, indent=4))
-    limit = time.monotonic() + duration + config.load.job_timeout_seconds + 15
+    timeout = config.experiment.job_timeout_seconds
+    budget = duration if duration is not None else jobs_per_run * timeout
+    limit = time.monotonic() + budget + timeout + 15
     next_probe = 0
-    with (directory / f"{name}-locust.log").open("w") as logs:
-        # Start a separate process to run the load phase in isolation using Locust, 
-        # so that we can measure the system under test without interference 
-        # from the harness itself.
+    stack.resource_monitor.sample()
+    with (
+        (directory / f"{name}-system.jsonl").open("w", buffering=1) as system,
+        (directory / f"{name}-locust.log").open("w") as logs,
+    ):
+        def snapshot():
+            sample = metrics.snapshot(
+                labels, config.broker.url, stack.resource_monitor.sample(),
+            )
+            system.write(json.dumps(sample) + "\n")
+
+        # Keep gevent monkey-patching isolated from orchestration.
         process = subprocess.Popen(
             [
                 sys.executable,
@@ -105,8 +121,10 @@ def phase(
                         ))
                         now = time.monotonic()
                         if now >= next_probe:
-                            metrics.snapshot(labels, config.broker.url)
-                            next_probe = now + config.monitoring.interval_seconds
+                            snapshot()
+                            next_probe = (
+                                now + config.monitoring.interval_seconds
+                            )
                         if now > limit:
                             raise TimeoutError(
                                 "load process exceeded phase deadline"
@@ -117,13 +135,14 @@ def phase(
                         process.terminate()
                         try:
                             process.wait(timeout=(
-                                config.load.job_timeout_seconds + 5
+                                config.experiment.job_timeout_seconds + 5
                             ))
                         except subprocess.TimeoutExpired:
                             process.kill()
                             process.wait()
                     raise
                 finally:
+                    snapshot()
                     consume(stream, lambda sample: (
                         metrics.observe(labels, sample)
                         if name == "measured" else None
@@ -141,6 +160,7 @@ dependencies = {
     "prometheus-client",
     "PyYAML",
     "pydantic",
+    "psutil",
 }
 
 def metadata(config):
@@ -185,14 +205,18 @@ def execute(config):
         metrics = Metrics(config.monitoring)
         matrix = itertools.product(
             config.tasks,
-            config.workers,
-            range(1, config.repetitions + 1),
+            config.experiment.workers,
+            config.experiment.concurrent_clients,
+            range(1, config.experiment.repetitions + 1),
         )
-        for task, workers, repetition in matrix:
-            name = f"{task.name}-{workers}w-r{repetition}"
+        for task, workers, clients, repetition in matrix:
+            name = f"{task.name}-{workers}w-{clients}c-r{repetition}"
             run_directory = directory / name
             run_directory.mkdir()
-            labels = (config.name, task.name, str(workers), str(repetition))
+            labels = (
+                config.name, task.name, str(workers), str(clients),
+                str(repetition),
+            )
             print(f"Running {name}", flush=True)
             metrics.begin(labels)
             try:
@@ -205,34 +229,63 @@ def execute(config):
                     
                     # Warmup phase is optional, but if configured,
                     # it runs before the measured phase to stabilize the system.
-                    if config.load.warmup_seconds:
+                    if config.experiment.warmup_seconds:
                         warmup = phase(
                             config, task_data, run_directory, "warmup",
-                            config.load.warmup_seconds, stack, metrics, labels,
+                            config.experiment.warmup_seconds,
+                            stack, metrics, labels, clients,
                         )
-                        if not warmup or any(
-                            not sample["success"] for sample in warmup
+                        if not warmup or (
+                            not config.experiment.continue_on_job_failure
+                            and any(not sample["success"] for sample in warmup)
                         ):
                             raise RuntimeError("warmup failed; inspect samples")
+                        # Client timeouts do not cancel broker work.
+                        stack.wait(
+                            lambda: all(
+                                isinstance(status, dict)
+                                and (
+                                    "Completed" in status or "Failed" in status
+                                )
+                                for status in get_json(
+                                    config.broker.url, "/jobs/status",
+                                ).values()
+                            ),
+                            timeout=config.experiment.job_timeout_seconds,
+                        )
                     
                     # Measured phase
                     samples = phase(
                         config, task_data, run_directory, "measured",
-                        config.load.duration_seconds, stack, metrics, labels,
+                        config.experiment.duration_seconds,
+                        stack, metrics, labels, clients,
+                        config.experiment.jobs_per_run,
                     )
-                    metrics.snapshot(labels, config.broker.url)
+                    stats = json.loads(
+                        (run_directory / "measured-locust.json").read_text()
+                    )
                     summary = {
                         "task": task.name,
                         "workers": workers,
+                        "concurrent_clients": clients,
                         "repetition": repetition,
-                        **summarize(samples, config.load.duration_seconds),
+                        "batch_completion_seconds": (
+                            stats["batch_completion_seconds"]
+                        ),
+                        **summarize(samples, stats["window_seconds"]),
+                        **summarize_system(read_samples(
+                            run_directory / "measured-system.jsonl",
+                        )),
                     }
                     
                     write_summary(directory / "summary.csv", summary)
                     (run_directory / "summary.json").write_text(
                         json.dumps(summary, indent=4),
                     )
-                    if not samples or summary["failures"]:
+                    if not samples or (
+                        summary["failures"]
+                        and not config.experiment.continue_on_job_failure
+                    ):
                         raise RuntimeError(
                             "measured run failed; inspect samples"
                         )

@@ -14,9 +14,24 @@ def summarize(samples, duration):
     successes = [sample for sample in samples if sample["success"]]
     measured = [sample for sample in successes if sample["during_window"]]
     latencies = sorted(sample["latency_seconds"] for sample in successes)
+    scheduling = sorted(
+        sample["scheduling_latency_seconds"] for sample in samples
+        if sample.get("scheduling_latency_seconds") is not None
+    )
     return {
+        "scheduling_samples": len(scheduling),
+        "scheduling_latency_median_seconds": (
+            statistics.median(scheduling) if scheduling else None
+        ),
+        "scheduling_latency_p95_seconds": (
+            scheduling[math.ceil(len(scheduling) * 0.95) - 1]
+            if scheduling else None
+        ),
         "samples": len(samples), "successes": len(successes),
         "failures": len(samples) - len(successes),
+        "failure_rate": (
+            (len(samples) - len(successes)) / len(samples) if samples else 0
+        ),
         "window_successes": len(measured),
         "drain_successes": len(successes) - len(measured),
         "window_seconds": duration,
@@ -35,3 +50,28 @@ def write_summary(path, summary):
         if output.tell() == 0:
             writer.writeheader()
         writer.writerow(summary)
+
+
+def summarize_system(samples):
+    """Summarize sampled queue depth and total provider resource use."""
+    series = {"queue_depth": [], "total_worker_cpu_percent": [],
+              "total_worker_memory_rss_bytes": []}
+    for sample in samples:
+        if sample["queue_depth"] is not None:
+            series["queue_depth"].append(sample["queue_depth"])
+        for field, target in (
+            ("cpu_percent", "total_worker_cpu_percent"),
+            ("memory_rss_bytes", "total_worker_memory_rss_bytes"),
+        ):
+            workers = sample["workers"]
+            if workers and all(
+                worker["available"] and worker[field] is not None
+                for worker in workers
+            ):
+                series[target].append(sum(worker[field] for worker in workers))
+    result = {"system_samples": len(samples)}
+    for name, values in series.items():
+        result[f"{name}_samples"] = len(values)
+        result[f"{name}_mean"] = statistics.mean(values) if values else None
+        result[f"{name}_peak"] = max(values) if values else None
+    return result

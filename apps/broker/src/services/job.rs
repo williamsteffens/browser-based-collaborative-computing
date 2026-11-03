@@ -1,8 +1,8 @@
 //! Validate execution contracts and atomically enqueue compatible work.
 use super::ServiceError;
-use crate::state::AppState;
+use crate::state::{AppState, JobTiming};
 use protocol::{Execution, Job, JobRequest, JobStatus, WorkUnit};
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 use uuid::Uuid;
 
 pub async fn list(state: &AppState) -> HashMap<Uuid, JobStatus> {
@@ -11,6 +11,12 @@ pub async fn list(state: &AppState) -> HashMap<Uuid, JobStatus> {
 
 pub async fn get(state: &AppState, id: Uuid) -> Option<JobStatus> {
     state.inner.read().await.jobs.get(&id).cloned()
+}
+
+/// Seconds from broker acceptance to the first assignment, excluding retries.
+pub async fn scheduling_latency(state: &AppState, id: Uuid) -> Option<f64> {
+    state.inner.read().await.job_timings.get(&id)
+        .and_then(|timing| timing.scheduling_latency_seconds)
 }
 
 pub async fn submit(
@@ -62,11 +68,16 @@ pub async fn submit(
         id: Uuid::new_v4(), execution: request.execution,
         limits: request.limits,
     };
+    let accepted_at = Instant::now();
     inner.scheduler.submit(WorkUnit {
         id: Uuid::new_v4(), job_id: job.id,
         execution: job.execution.clone(), limits: job.limits.clone(),
         assigned_worker: None, lease_expires_at: None, attempts: 0,
     });
     inner.jobs.insert(job.id, JobStatus::Queued);
+    inner.job_timings.insert(job.id, JobTiming {
+        accepted_at,
+        scheduling_latency_seconds: None,
+    });
     Ok(job)
 }

@@ -6,8 +6,11 @@ import time
 from contextlib import ExitStack
 from urllib.parse import urlencode, urlsplit
 
+import psutil
+
 from .client import get_json, request
 from .config import ROOT
+from .resources import ResourceMonitor
 
 
 class Stack:
@@ -18,6 +21,7 @@ class Stack:
         self.resources = ExitStack()
         self.processes = []
         self.pages = []
+        self.resource_monitor = ResourceMonitor()
 
     def process(self, command, name):
         log = self.resources.enter_context(
@@ -29,6 +33,7 @@ class Stack:
         )
         self.processes.append(process)
         self.resources.callback(self.stop_process, process)
+        return process
 
     @staticmethod
     def stop_process(process):
@@ -81,11 +86,14 @@ class Stack:
                 )
             if config.providers.kind == "native":
                 for index in range(self.workers):
-                    self.process([
+                    process = self.process([
                         str(ROOT / config.providers.binary),
                         "--broker", base,
                         "--transport", config.providers.transport,
                     ], f"provider-{index + 1}")
+                    self.resource_monitor.add(
+                        f"provider-{index + 1}", [psutil.Process(process.pid)],
+                    )
             else:
                 self.start_browser()
             self.wait(lambda: len([
@@ -102,15 +110,31 @@ class Stack:
 
         playwright = self.resources.enter_context(sync_playwright())
         browser_type = getattr(playwright, self.config.providers.browser)
-        browser = browser_type.launch(
-            headless=self.config.providers.headless,
-            handle_sigint=False,
-            handle_sigterm=False,
-        )
-        self.resources.callback(browser.close)
-        context = browser.new_context()
-        self.resources.callback(context.close)
+        parent = psutil.Process()
+        browser_roots = []
         for index in range(self.workers):
+            before = {child.pid for child in parent.children(recursive=True)}
+            browser = browser_type.launch(
+                headless=self.config.providers.headless,
+                handle_sigint=False,
+                handle_sigterm=False,
+            )
+            self.resources.callback(browser.close)
+            children = {
+                child.pid: child for child in parent.children(recursive=True)
+                if child.pid not in before
+                and not any(root in child.parents() for root in browser_roots)
+            }
+            roots = [
+                child for child in children.values()
+                if child.ppid() not in children
+            ]
+            if not roots:
+                raise RuntimeError("cannot identify browser worker processes")
+            browser_roots.extend(roots)
+            self.resource_monitor.add(f"provider-{index + 1}", roots)
+            context = browser.new_context()
+            self.resources.callback(context.close)
             page = context.new_page()
             self.pages.append(page)
             query = urlencode({

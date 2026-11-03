@@ -254,3 +254,58 @@ async fn jobs_reject_legacy_shapes_and_invalid_limits() {
             "parameters": {}}, "limits": {"timeout_ms": 0},
     })).await.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn scheduling_header_preserves_first_assignment_across_retries() {
+    use serde_json::json;
+
+    let app = server::router(AppState::default());
+    let worker = uuid::Uuid::new_v4();
+    let registered = post_json(app.clone(), "/providers/register", json!({
+        "worker_id": worker, "hostname": "timing-test",
+        "supports_builtins": true,
+    })).await;
+    assert_eq!(registered.status(), StatusCode::OK);
+    let submitted = post_json(app.clone(), "/jobs", json!({
+        "execution": {
+            "kind": "builtin", "workload": "vector_add",
+            "parameters": {"a": [1], "b": [2]},
+        },
+    })).await;
+    assert_eq!(submitted.status(), StatusCode::CREATED);
+    let job: serde_json::Value = serde_json::from_slice(
+        &to_bytes(submitted.into_body(), 4096).await.unwrap(),
+    ).unwrap();
+    let path = format!("/jobs/{}", job["id"].as_str().unwrap());
+    let queued = app.clone().oneshot(Request::builder().uri(&path)
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert!(queued.headers().get("x-scheduling-latency-seconds").is_none());
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    let claimed = app.clone().oneshot(Request::builder()
+        .uri(format!("/providers/{worker}/work"))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    let work: serde_json::Value = serde_json::from_slice(
+        &to_bytes(claimed.into_body(), 4096).await.unwrap(),
+    ).unwrap();
+    let running = app.clone().oneshot(Request::builder().uri(&path)
+        .body(Body::empty()).unwrap()).await.unwrap();
+    let first = running.headers()["x-scheduling-latency-seconds"].clone();
+    assert!(first.to_str().unwrap().parse::<f64>().unwrap() >= 0.01);
+    let body = to_bytes(running.into_body(), 4096).await.unwrap();
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        json!("Running"));
+    let failed = post_json(app.clone(), "/results", json!({
+        "worker_id": worker, "work_id": work["id"],
+        "job_id": job["id"], "outcome": {
+            "kind": "host_error", "message": "retry", "retryable": true,
+        },
+    })).await;
+    assert_eq!(failed.status(), StatusCode::NO_CONTENT);
+    let reclaimed = app.clone().oneshot(Request::builder()
+        .uri(format!("/providers/{worker}/work"))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(reclaimed.status(), StatusCode::OK);
+    let retried = app.oneshot(Request::builder().uri(&path)
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(retried.headers()["x-scheduling-latency-seconds"], first);
+}

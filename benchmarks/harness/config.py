@@ -84,13 +84,33 @@ class Task(Settings):
         return self
 
 
-class Load(Settings):
-    users: int = Field(default=16, gt=0)
-    spawn_rate: float = Field(default=4, gt=0)
+class ExperimentSettings(Settings):
+    repetitions: int = Field(default=3, gt=0)
     warmup_seconds: float = Field(default=10, ge=0)
-    duration_seconds: float = Field(default=60, gt=0)
+    workers: list[int] = Field(min_length=1)
+    concurrent_clients: list[int] = Field(
+        default_factory=lambda: [16], min_length=1,
+    )
+    load_model: Literal["closed_loop"] = "closed_loop"
+    jobs_per_run: int | None = Field(default=None, gt=0)
+    duration_seconds: float | None = Field(default=None, gt=0)
     job_timeout_seconds: float = Field(default=60, gt=0)
     status_poll_interval_ms: int = Field(default=250, gt=0)
+    continue_on_job_failure: bool = False
+
+    @model_validator(mode="after")
+    def limits(self):
+        if (self.jobs_per_run is None) == (self.duration_seconds is None):
+            raise ValueError(
+                "choose exactly one of jobs_per_run or duration_seconds"
+            )
+        for name in ("workers", "concurrent_clients"):
+            counts = getattr(self, name)
+            if any(count < 1 for count in counts):
+                raise ValueError(f"{name} must contain positive counts")
+            if len(set(counts)) != len(counts):
+                raise ValueError(f"{name} must not contain duplicate counts")
+        return self
 
 
 class Measurement(Settings):
@@ -113,20 +133,14 @@ class Experiment(Settings):
     name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
     broker: Broker = Field(default_factory=Broker)
     providers: Providers = Field(default_factory=Providers)
-    workers: list[int] = Field(min_length=1)
+    experiment: ExperimentSettings
     tasks: list[Task] = Field(min_length=1)
-    load: Load = Field(default_factory=Load)
-    repetitions: int = Field(default=3, gt=0)
     measurement: Measurement = Field(default_factory=Measurement)
     monitoring: Monitoring = Field(default_factory=Monitoring)
     output: Output = Field(default_factory=Output)
 
     @model_validator(mode="after")
     def matrix(self):
-        if any(x < 1 for x in self.workers):
-            raise ValueError("workers must contain positive counts")
-        if len(set(self.workers)) != len(self.workers):
-            raise ValueError("workers must not contain duplicate counts")
         names = [task.name for task in self.tasks]
         if len(set(names)) != len(names):
             raise ValueError("task names must be unique")
@@ -139,7 +153,9 @@ class Experiment(Settings):
         ):
             raise ValueError("WASI validation requires output downloads")
         if not self.broker.managed and (
-            len(self.tasks) * len(self.workers) * self.repetitions > 1
+            len(self.tasks) * len(self.experiment.workers)
+            * len(self.experiment.concurrent_clients)
+            * self.experiment.repetitions > 1
         ):
             raise ValueError(
                 "external brokers support one run; use managed: true "
