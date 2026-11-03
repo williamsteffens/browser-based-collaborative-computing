@@ -19,6 +19,7 @@ class Settings(BaseModel):
 class Broker(Settings):
     url: str = "http://127.0.0.1:42069"
     managed: bool = True
+    bind_host: str = "127.0.0.1"
     binary: str = "target/release/broker"
     # need to support multiple schedulers in the future, but for now we only support FIFO
     # its currently not set by the cli so need for the next line
@@ -44,9 +45,35 @@ class Broker(Settings):
 class Providers(Settings):
     kind: Literal["browser", "native"] = "browser"
     transport: Literal["http-polling"] = "http-polling"
-    browser: Literal["chromium", "firefox", "webkit"] = "chromium"
+    browser: Literal["chrome", "chromium", "firefox", "edge"] = "chrome"
+    grid_url: str | None = None
+    broker_url: str | None = None
+    browser_binary: str | None = None
+    browser_arguments: list[str] = Field(default_factory=list)
     headless: bool = True
     binary: str = "target/release/provider"
+
+
+    @model_validator(mode="after")
+    def browser_settings(self):
+        for name in ("grid_url", "broker_url"):
+            value = getattr(self, name)
+            if value is not None:
+                url = urlsplit(value)
+                if (url.scheme not in ("http", "https") or not url.hostname
+                        or url.username or url.password or url.fragment
+                        or url.query):
+                    raise ValueError(f"providers.{name} must be an HTTP(S) URL")
+                if name == "broker_url" and url.path not in ("", "/"):
+                    raise ValueError("providers.broker_url must be an origin")
+                setattr(self, name, value.rstrip("/"))
+        if self.kind == "native" and (self.grid_url or self.broker_url):
+            raise ValueError(
+                "Grid and browser broker URLs require browser kind"
+            )
+        if self.grid_url and not self.broker_url:
+            raise ValueError("Grid requires a broker_url reachable from nodes")
+        return self
 
 
 class Task(Settings):

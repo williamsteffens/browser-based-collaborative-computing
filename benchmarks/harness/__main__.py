@@ -156,7 +156,7 @@ def phase(
 
 dependencies = {
     "locust",
-    "playwright",
+    "selenium",
     "prometheus-client",
     "PyYAML",
     "pydantic",
@@ -221,9 +221,9 @@ def execute(config):
             metrics.begin(labels)
             try:
                 with Stack(config, workers, run_directory) as stack:
-                    if stack.pages:
+                    if stack.browsers:
                         manifest["browser_version"] = (
-                            stack.pages[0].context.browser.version
+                            stack.browsers[0].capabilities.get("browserVersion")
                         )
                     task_data = task.model_dump()
                     

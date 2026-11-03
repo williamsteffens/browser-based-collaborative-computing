@@ -20,12 +20,17 @@ experiment:
 broker:
   url: http://127.0.0.1:42069
   managed: true
+  # Bind beyond loopback when remote Grid nodes need broker access.
+  # bind_host: 0.0.0.0
 
 providers:
   kind: browser
   transport: http-polling
-  browser: chromium
+  browser: chrome
   headless: true
+  # For Grid, set both URLs; broker_url must be reachable from Grid nodes.
+  # grid_url: http://localhost:4444
+  # broker_url: http://YOUR_RUNNER_HOST:42069
 
 tasks:
   - name: primes-1k

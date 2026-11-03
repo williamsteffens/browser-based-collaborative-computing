@@ -245,7 +245,7 @@ class ExecutionTests(unittest.TestCase):
                 harness, "Metrics",
             ), patch.object(harness, "phase") as phase:
                 stack = stack_class.return_value.__enter__.return_value
-                stack.pages = []
+                stack.browsers = []
                 stack.wait.side_effect = TimeoutError("warmup still running")
                 phase.return_value = [{"success": True}]
                 with self.assertRaises(TimeoutError):
@@ -283,7 +283,7 @@ class ExecutionTests(unittest.TestCase):
                 harness, "Metrics",
             ), patch.object(harness, "phase", side_effect=fake_phase):
                 stack = stack_class.return_value.__enter__.return_value
-                stack.pages = []
+                stack.browsers = []
                 harness.execute(config)
                 self.assertEqual(stack_class.call_count, 8)
                 self.assertEqual(stack.wait.call_count, 8)

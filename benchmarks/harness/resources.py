@@ -9,9 +9,10 @@ class ResourceMonitor:
     def __init__(self):
         self.workers = {}
 
-    def add(self, name, roots):
+    def add(self, name, roots, unavailable_reason=None):
         self.workers[name] = {
             "roots": roots, "previous": {}, "at": None,
+            "unavailable_reason": unavailable_reason,
         }
         self.sample_worker(name)
 
@@ -23,6 +24,8 @@ class ResourceMonitor:
             "available": False, "error": None,
         }
         try:
+            if worker["unavailable_reason"]:
+                raise RuntimeError(worker["unavailable_reason"])
             processes = {}
             for root in worker["roots"]:
                 for process in [root, *root.children(recursive=True)]:

@@ -1,7 +1,7 @@
 # Benchmark harness
 
 Run each task against each worker count, repeated independently, using Locust
-to generate client load. Browser workers are real Playwright-controlled
+to generate client load. Browser workers are real Selenium-controlled
 providers; native workers are separate provider processes. Prometheus scrapes
 the Python runner and Grafana ships with a provisioned dashboard.
 
@@ -13,11 +13,16 @@ From the repository root:
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r benchmarks/requirements.txt
-python -m playwright install chromium
 cargo build --release -p broker -p provider
 npm --prefix apps/provider/web ci
 npm --prefix apps/provider/web run build
 ```
+
+Install Chrome (or Firefox/Edge) for local browser runs. Selenium Manager
+resolves the matching driver; prepare its cache before timed experiments if
+network access is restricted. Browser/driver setup happens before measurement.
+Use `providers.browser_binary` for a nonstandard browser executable and
+`providers.browser_arguments` for additional command-line arguments.
 
 The example uses the checked-in primes module. For a native-only experiment,
 set `providers.kind: native`; the browser build and installation are optional.
@@ -129,6 +134,40 @@ metrics. Prefer managed mode for experiments.
 The only implemented transport is `http-polling`. Future provider transports
 can be selected here once implemented; Locust's submission traffic can remain
 HTTP while the actual provider transport varies.
+
+### Selenium Grid
+
+Local execution is the default. To create sessions on a Grid, configure:
+
+```yaml
+broker:
+    url: http://127.0.0.1:42069
+    managed: true
+    bind_host: 0.0.0.0
+providers:
+    kind: browser
+    browser: chrome
+    headless: true
+    grid_url: http://localhost:4444
+    broker_url: http://YOUR_RUNNER_HOST:42069
+```
+
+`broker.url` is the harness-facing broker address; `providers.broker_url` is the
+address opened by browser sessions. Grid nodes must be able to reach that
+address, including WASM downloads and provider polling. The managed broker binds
+to `broker.bind_host` (loopback by default). An external broker can also be used,
+subject to the single-run restriction above.
+
+Each worker gets its own WebDriver session. The Grid must have enough slots for
+the requested worker count because all sessions stay open through the run.
+Sessions are quit during teardown, including after startup or readiness errors.
+Supported browser names are `chrome`, `firefox`, and `edge`; `chromium` remains
+an alias for Chrome options. Playwright's `webkit` name is no longer supported.
+
+Queue, scheduling, computation, throughput, and latency metrics work with Grid.
+Remote CPU/memory are saved as unavailable with null values: local process
+monitoring cannot inspect Grid-node browsers. Collect node metrics separately
+when running remotely. Local runs retain process-tree CPU/memory sampling.
 
 ### Workload types
 
@@ -290,7 +329,7 @@ with null values and errors, rather than as zero usage.
 
 Native workers include the provider and its descendants. Browser workers now
 use one dedicated browser instance per provider, including that browser's
-subprocesses; the shared Playwright driver is excluded. This changes browser
+subprocesses; the local WebDriver service is excluded. This changes browser
 memory overhead compared with the previous shared-browser/tab setup, so rerun
 baselines before comparing resource or scaling results. The harness monitors
 only the local processes it launches.

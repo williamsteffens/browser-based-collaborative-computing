@@ -20,7 +20,7 @@ class Stack:
         self.directory = directory
         self.resources = ExitStack()
         self.processes = []
-        self.pages = []
+        self.browsers = []
         self.resource_monitor = ResourceMonitor()
 
     def process(self, command, name):
@@ -76,7 +76,7 @@ class Stack:
                     listener.bind((url.hostname, url.port))
                 self.process([
                     str(ROOT / config.broker.binary), "start",
-                    "--host", "127.0.0.1", "--port", str(url.port),
+                    "--host", config.broker.bind_host, "--port", str(url.port),
                     "--transport", config.providers.transport,
                 ], "broker")
             self.wait(lambda: request(base, "/health") == b"ok")
@@ -106,48 +106,58 @@ class Stack:
             raise
 
     def start_browser(self):
-        from playwright.sync_api import sync_playwright
+        from selenium import webdriver
+        from selenium.webdriver.support.ui import WebDriverWait
 
-        playwright = self.resources.enter_context(sync_playwright())
-        browser_type = getattr(playwright, self.config.providers.browser)
-        parent = psutil.Process()
-        browser_roots = []
+        settings = self.config.providers
+        browser_name = (
+            "chrome" if settings.browser == "chromium" else settings.browser
+        )
+        options_class, driver_class = {
+            "chrome": (webdriver.ChromeOptions, webdriver.Chrome),
+            "firefox": (webdriver.FirefoxOptions, webdriver.Firefox),
+            "edge": (webdriver.EdgeOptions, webdriver.Edge),
+        }[browser_name]
         for index in range(self.workers):
-            before = {child.pid for child in parent.children(recursive=True)}
-            browser = browser_type.launch(
-                headless=self.config.providers.headless,
-                handle_sigint=False,
-                handle_sigterm=False,
-            )
-            self.resources.callback(browser.close)
-            children = {
-                child.pid: child for child in parent.children(recursive=True)
-                if child.pid not in before
-                and not any(root in child.parents() for root in browser_roots)
-            }
-            roots = [
-                child for child in children.values()
-                if child.ppid() not in children
-            ]
-            if not roots:
-                raise RuntimeError("cannot identify browser worker processes")
-            browser_roots.extend(roots)
-            self.resource_monitor.add(f"provider-{index + 1}", roots)
-            context = browser.new_context()
-            self.resources.callback(context.close)
-            page = context.new_page()
-            self.pages.append(page)
+            options = options_class()
+            if settings.headless:
+                options.add_argument(
+                    "-headless" if browser_name == "firefox" else "--headless"
+                )
+            if settings.browser_binary:
+                options.binary_location = settings.browser_binary
+            for argument in settings.browser_arguments:
+                options.add_argument(argument)
+            if settings.grid_url:
+                browser = webdriver.Remote(
+                    command_executor=settings.grid_url, options=options,
+                )
+            else:
+                browser = driver_class(options=options)
+            self.resources.callback(browser.quit)
+            self.browsers.append(browser)
+            name = f"provider-{index + 1}"
+            if settings.grid_url:
+                self.resource_monitor.add(
+                    name, [], "remote Grid resource monitoring unavailable",
+                )
+            else:
+                driver = psutil.Process(browser.service.process.pid)
+                roots = driver.children()
+                if not roots:
+                    raise RuntimeError("cannot identify browser processes")
+                self.resource_monitor.add(name, roots)
             query = urlencode({
                 "autostart": "1", "name": f"benchmark-{index + 1}",
             })
-            url = f"{self.config.broker.url}/provider/?{query}"
-            response = page.goto(url)
-            if response is None or not response.ok:
-                raise RuntimeError(f"provider page failed to load: {url}")
-            page.wait_for_function(
-                "document.querySelector('#status')?.textContent "
-                "=== 'Waiting for work'",
-            )
+            base = settings.broker_url or self.config.broker.url
+            browser.set_page_load_timeout(45)
+            browser.get(f"{base}/provider/?{query}")
+            WebDriverWait(browser, 45).until(lambda driver: (
+                driver.execute_script(
+                    "return document.querySelector('#status')?.textContent"
+                ) == "Waiting for work"
+            ))
 
     def __exit__(self, *error):
         # Phases drain before normal teardown. Failures still close all owned
