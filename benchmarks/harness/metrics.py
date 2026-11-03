@@ -12,6 +12,7 @@ from .client import get_json
 
 LABELS = (
     "experiment", "task", "workers", "concurrent_clients", "repetition",
+    "browser",
 )
 
 

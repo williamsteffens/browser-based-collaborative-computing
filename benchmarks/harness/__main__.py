@@ -74,6 +74,7 @@ def phase(
         "payload": payload,
         "experiment": config.experiment.model_dump(),
         "concurrent_clients": clients,
+        "browser": labels[-1],
         "jobs_per_run": jobs_per_run,
         "duration": duration,
         "measurement": config.measurement.model_dump(),
@@ -208,23 +209,30 @@ def execute(config):
             config.experiment.workers,
             config.experiment.concurrent_clients,
             range(1, config.experiment.repetitions + 1),
+            (config.providers.browsers
+             if config.providers.kind == "browser" else ["native"]),
         )
-        for task, workers, clients, repetition in matrix:
-            name = f"{task.name}-{workers}w-{clients}c-r{repetition}"
+        for task, workers, clients, repetition, browser in matrix:
+            name = (
+                f"{browser}-{task.name}-{workers}w-{clients}c-r{repetition}"
+            )
             run_directory = directory / name
             run_directory.mkdir()
             labels = (
                 config.name, task.name, str(workers), str(clients),
-                str(repetition),
+                str(repetition), browser,
             )
             print(f"Running {name}", flush=True)
             metrics.begin(labels)
             try:
-                with Stack(config, workers, run_directory) as stack:
+                with Stack(
+                    config, workers, run_directory, browser=browser,
+                ) as stack:
                     if stack.browsers:
-                        manifest["browser_version"] = (
-                            stack.browsers[0].capabilities.get("browserVersion")
-                        )
+                        manifest.setdefault("browser_versions", {})[name] = [
+                            driver.capabilities.get("browserVersion")
+                            for driver in stack.browsers
+                        ]
                     task_data = task.model_dump()
                     
                     # Warmup phase is optional, but if configured,
@@ -266,6 +274,7 @@ def execute(config):
                     )
                     summary = {
                         "task": task.name,
+                        "browser": browser,
                         "workers": workers,
                         "concurrent_clients": clients,
                         "repetition": repetition,

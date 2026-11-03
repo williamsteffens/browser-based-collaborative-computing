@@ -258,6 +258,12 @@ class ExecutionTests(unittest.TestCase):
 
     def test_matrix_warmup_and_summaries(self):
         data = configuration()
+        data["providers"] = {
+            "kind": "browser", "browsers": ["chrome", "firefox"],
+        }
+        data["tasks"] = [load_config(
+            ROOT / "benchmarks/configs/prime_compute.yml",
+        ).tasks[0].model_dump()]
         data["experiment"].update(
             workers=[1, 2], concurrent_clients=[1, 4], repetitions=2,
             warmup_seconds=0.1, continue_on_job_failure=True,
@@ -285,26 +291,28 @@ class ExecutionTests(unittest.TestCase):
                 stack = stack_class.return_value.__enter__.return_value
                 stack.browsers = []
                 harness.execute(config)
-                self.assertEqual(stack_class.call_count, 8)
-                self.assertEqual(stack.wait.call_count, 8)
+                self.assertEqual(stack_class.call_count, 16)
+                self.assertEqual(stack.wait.call_count, 16)
             experiment_dir = next(Path(directory).iterdir())
             rows = list(csv.DictReader(
                 (experiment_dir / "summary.csv").read_text().splitlines(),
             ))
-            self.assertEqual(len(rows), 8)
+            self.assertEqual(len(rows), 16)
+            self.assertEqual({row["browser"] for row in rows},
+                             {"chrome", "firefox"})
             self.assertEqual({row["concurrent_clients"] for row in rows},
                              {"1", "4"})
             self.assertEqual(len(list(experiment_dir.glob("*/summary.json"))),
-                             8)
+                             16)
             manifest = json.loads(
                 (experiment_dir / "manifest.json").read_text(),
             )
             self.assertEqual(manifest["status"], "complete")
         self.assertEqual([event[0] for event in events],
-                         ["warmup", "measured"] * 8)
+                         ["warmup", "measured"] * 16)
         self.assertTrue(all(event[2] is None for event in events[::2]))
         self.assertTrue(all(event[2] == 7 for event in events[1::2]))
-        self.assertEqual(len({event[3] for event in events}), 8)
+        self.assertEqual(len({event[3] for event in events}), 16)
 
 
 if __name__ == "__main__":

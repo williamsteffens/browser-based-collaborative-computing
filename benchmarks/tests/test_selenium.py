@@ -91,6 +91,24 @@ class SeleniumTests(unittest.TestCase):
             stack.resources.close()
             driver.quit.assert_called_once()
 
+    def test_selects_firefox_from_browser_matrix(self):
+        settings = self.settings(
+            browsers=["chrome", "firefox"],
+            grid_url="http://grid:4444", broker_url="http://broker:42069",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            stack = Stack(settings, 1, Path(directory), browser="firefox")
+            with patch("selenium.webdriver.Remote") as start:
+                with patch("selenium.webdriver.support.ui.WebDriverWait"):
+                    stack.start_browser()
+                options = start.call_args.kwargs["options"]
+                self.assertEqual(options.capabilities["browserName"], "firefox")
+                self.assertIn("-headless", options.arguments)
+            stack.resources.close()
+
+    def test_legacy_browser_and_alias(self):
+        self.assertEqual(Providers(browser="chromium").browsers, ["chrome"])
+
     def test_invalid_grid_configuration(self):
         for values in (
             {"grid_url": "http://grid:4444"},
@@ -98,6 +116,11 @@ class SeleniumTests(unittest.TestCase):
             {"broker_url": "http://broker/path"},
             {"kind": "native", "grid_url": "http://grid:4444"},
             {"browser": "webkit"},
+            {"browsers": []},
+            {"browsers": ["chrome", "chrome"]},
+            {"browsers": ["chrome", "chromium"]},
+            {"browsers": ["chrome"], "browser": "firefox"},
+            {"browsers": ["chrome", "firefox"], "browser_binary": "/chrome"},
         ):
             with (
                 self.subTest(values=values), self.assertRaises(ValidationError),

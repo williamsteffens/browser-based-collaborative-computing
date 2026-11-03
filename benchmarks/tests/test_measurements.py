@@ -112,7 +112,7 @@ class MeasurementTests(unittest.TestCase):
         with patch("benchmarks.harness.metrics.start_http_server") as server:
             server.return_value = (Mock(), Mock())
             metrics = Metrics(settings)
-        labels = ("test", "task", "1", "1", "1")
+        labels = ("test", "task", "1", "1", "1", "chrome")
         resources = [{"worker": "provider-1", "cpu_percent": 25,
                       "memory_rss_bytes": 4096, "available": True,
                       "error": None}]
@@ -153,7 +153,7 @@ class MeasurementTests(unittest.TestCase):
                 phase(
                     config, config.tasks[0].model_dump(), directory,
                     "measured", 0.1, stack, metrics,
-                    ("test", "task", "1", "1", "1"), 1,
+                    ("test", "task", "1", "1", "1", "chrome"), 1,
                 )
             path = directory / "measured-system.jsonl"
             lines = path.read_text().splitlines()

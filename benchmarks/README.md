@@ -88,9 +88,9 @@ and failed jobs; it is not a per-client limit. Fixed batches measure the same
 number of attempts at each worker count. Duration runs submit until the time
 limit, then drain outstanding attempts.
 
-Each task × worker count × client count × repetition is an independent run.
-The example above with two tasks produces 48 runs. The checked-in config has
-four tasks, four worker counts, one client count, and one repetition: 16 runs.
+Each task × worker count × client count × repetition × browser is an independent run.
+The example above with two tasks and one browser produces 48 runs.
+The checked-in config has four tasks, four worker counts, one client count, and one repetition: 16 runs.
 Runs execute sequentially, each with a fresh broker and fresh providers.
 
 Every run starts all configured clients together, without a configured ramp.
@@ -125,8 +125,8 @@ before submitting another. Warmup and measurement use separate Locust processes.
 
 `broker.managed: false` connects to an existing broker and still launches the
 specified providers. The broker must have no registered providers, and only
-one task/worker-count/client-count/repetition is supported in this mode because
-broker state and provider registrations cannot be reset through the current API.
+one task/worker-count/client-count/repetition/browser combination is supported
+in this mode because broker state and provider registrations cannot be reset through the current API.
 The harness
 never terminates an external broker. Existing job state appears in its status
 metrics. Prefer managed mode for experiments.
@@ -134,6 +134,28 @@ metrics. Prefer managed mode for experiments.
 The only implemented transport is `http-polling`. Future provider transports
 can be selected here once implemented; Locust's submission traffic can remain
 HTTP while the actual provider transport varies.
+
+### Browser comparisons
+
+```yaml
+providers:
+    kind: browser
+    browsers: [chrome, firefox, edge]
+    headless: true
+```
+
+Each browser runs the full task/worker/client/repetition matrix independently,
+with a fresh broker and a homogeneous set of workers. Browsers run sequentially;
+this does not create mixed-browser worker pools. Two browsers double the run
+count. Native providers run the matrix once, labeled `native`.
+
+Run directory names, summary CSV/JSON, measured plans, and Prometheus/Grafana
+labels include the browser. The manifest preserves browser versions per run.
+The old singular `browser: chrome` setting is accepted, but cannot be combined
+with `browsers`. `chromium` normalizes to `chrome`; duplicates are rejected.
+A shared `browser_binary` requires a single browser. `browser_arguments` apply
+to all selected browsers, so use arguments supported by every selected browser.
+Grid must have slots for each selected browser; local runs need them installed.
 
 ### Selenium Grid
 
@@ -146,7 +168,7 @@ broker:
     bind_host: 0.0.0.0
 providers:
     kind: browser
-    browser: chrome
+    browsers: [chrome, firefox]
     headless: true
     grid_url: http://localhost:4444
     broker_url: http://YOUR_RUNNER_HOST:42069
@@ -213,7 +235,7 @@ Each experiment creates a timestamped directory under `benchmark-results/`:
 ```text
 manifest.json
 summary.csv
-primes-1k-1w-16c-r1/
+chrome-primes-1k-1w-16c-r1/
     broker.log
     warmup.jsonl
     warmup-locust.json
@@ -227,7 +249,7 @@ primes-1k-1w-16c-r1/
 
 Native provider logs are saved alongside the broker log. The manifest records
 the resolved configuration, Git revision, input/module/output SHA-256 hashes,
-platform, dependency versions, and browser version when applicable. Plans
+platform, dependency versions, and per-run browser versions when applicable. Plans
 preserve the exact submitted contract.
 
 - Job latency starts before submission (or uploads when enabled) and ends
@@ -256,7 +278,7 @@ preserve the exact submitted contract.
 
 Grafana shows successful completion rate, observed latency histograms,
 failures, online providers, broker job-state counts, and probe health. Labels
-include experiment, task, worker count, client count, and repetition;
+include experiment, task, worker count, client count, repetition, and browser;
 individual job IDs remain in JSONL. Warmup job samples are excluded from job counters/histograms,
 but broker state snapshots include warmup jobs. Snapshot collection reads the
 full `/jobs/status` API; increase `monitoring.interval_seconds` if this adds

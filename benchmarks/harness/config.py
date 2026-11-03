@@ -45,7 +45,9 @@ class Broker(Settings):
 class Providers(Settings):
     kind: Literal["browser", "native"] = "browser"
     transport: Literal["http-polling"] = "http-polling"
-    browser: Literal["chrome", "chromium", "firefox", "edge"] = "chrome"
+    browsers: list[Literal["chrome", "chromium", "firefox", "edge"]] = Field(
+        default_factory=lambda: ["chrome"], min_length=1,
+    )
     grid_url: str | None = None
     broker_url: str | None = None
     browser_binary: str | None = None
@@ -54,8 +56,26 @@ class Providers(Settings):
     binary: str = "target/release/provider"
 
 
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_browser(cls, values):
+        if isinstance(values, dict) and "browser" in values:
+            values = dict(values)
+            if "browsers" in values:
+                raise ValueError("choose browsers or browser, not both")
+            values["browsers"] = [values.pop("browser")]
+        return values
+
     @model_validator(mode="after")
     def browser_settings(self):
+        self.browsers = [
+            "chrome" if browser == "chromium" else browser
+            for browser in self.browsers
+        ]
+        if len(set(self.browsers)) != len(self.browsers):
+            raise ValueError("browsers must not contain duplicates")
+        if self.browser_binary and len(self.browsers) > 1:
+            raise ValueError("browser_binary requires a single browser")
         for name in ("grid_url", "broker_url"):
             value = getattr(self, name)
             if value is not None:
@@ -182,7 +202,9 @@ class Experiment(Settings):
         if not self.broker.managed and (
             len(self.tasks) * len(self.experiment.workers)
             * len(self.experiment.concurrent_clients)
-            * self.experiment.repetitions > 1
+            * self.experiment.repetitions
+            * (len(self.providers.browsers)
+               if self.providers.kind == "browser" else 1) > 1
         ):
             raise ValueError(
                 "external brokers support one run; use managed: true "

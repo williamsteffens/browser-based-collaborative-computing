@@ -26,7 +26,8 @@ broker:
 providers:
   kind: browser
   transport: http-polling
-  browser: chrome
+  # browsers: [chrome, firefox, edge]
+  browsers: [chrome]
   headless: true
   # For Grid, set both URLs; broker_url must be reachable from Grid nodes.
   # grid_url: http://localhost:4444

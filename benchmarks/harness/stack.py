@@ -14,8 +14,9 @@ from .resources import ResourceMonitor
 
 
 class Stack:
-    def __init__(self, config, workers, directory):
+    def __init__(self, config, workers, directory, browser=None):
         self.config = config
+        self.browser = browser or config.providers.browsers[0]
         self.workers = workers
         self.directory = directory
         self.resources = ExitStack()
@@ -110,9 +111,7 @@ class Stack:
         from selenium.webdriver.support.ui import WebDriverWait
 
         settings = self.config.providers
-        browser_name = (
-            "chrome" if settings.browser == "chromium" else settings.browser
-        )
+        browser_name = self.browser
         options_class, driver_class = {
             "chrome": (webdriver.ChromeOptions, webdriver.Chrome),
             "firefox": (webdriver.FirefoxOptions, webdriver.Firefox),
