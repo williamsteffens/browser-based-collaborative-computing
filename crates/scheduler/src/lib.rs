@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -67,6 +67,16 @@ impl Scheduler {
         worker: Uuid,
         capabilities: &Capabilities,
     ) -> Option<WorkUnit> {
+        self.assign_excluding(worker, capabilities, &HashSet::new())
+    }
+
+    /// Assigns the oldest compatible work item that is not temporarily blocked.
+    pub fn assign_excluding(
+        &mut self,
+        worker: Uuid,
+        capabilities: &Capabilities,
+        blocked_jobs: &HashSet<Uuid>,
+    ) -> Option<WorkUnit> {
         if let Some(assignment) =
             self.in_flight.values().find(|item| item.worker == worker)
         {
@@ -74,10 +84,9 @@ impl Scheduler {
                 .then(|| assignment.work.clone());
         }
 
-        let position = self
-            .queue
-            .iter()
-            .position(|work| capabilities.can_run(work))?;
+        let position = self.queue.iter().position(|work| {
+            !blocked_jobs.contains(&work.job_id) && capabilities.can_run(work)
+        })?;
         let mut work = self.queue.remove(position)?;
         work.id = Uuid::new_v4();
         work.attempts += 1;
@@ -190,11 +199,21 @@ impl Scheduler {
 
     /// Requeues expired assignments and returns work that exceeded its attempts.
     pub fn reap_expired(&mut self) -> ReapedWork {
+        self.reap_expired_excluding(&HashSet::new())
+    }
+
+    /// Reaps expired assignments except those currently being persisted.
+    pub fn reap_expired_excluding(
+        &mut self,
+        pending_work: &HashSet<Uuid>,
+    ) -> ReapedWork {
         let now = Instant::now();
         let mut expired: Vec<_> = self
             .in_flight
             .iter()
-            .filter(|(_, item)| item.expires_at <= now)
+            .filter(|(id, item)| {
+                item.expires_at <= now && !pending_work.contains(id)
+            })
             .map(|(id, item)| (*id, item.expires_at))
             .collect();
         expired.sort_by_key(|(_, expires_at)| std::cmp::Reverse(*expires_at));

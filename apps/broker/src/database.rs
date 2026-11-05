@@ -271,6 +271,16 @@ impl Database {
         .await?;
         Ok(bytes.map(Arc::from))
     }
+
+    pub async fn module_exists(&self, hash: &str) -> anyhow::Result<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM wasm_modules WHERE hash = $1)",
+        )
+        .bind(hash)
+        .fetch_one(&self.pool)
+        .await
+        .context("failed to check whether WASM module exists")
+    }
 }
 
 // Update the status of a job in the database. If the job does not exist, return an error.

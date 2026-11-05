@@ -10,26 +10,39 @@ pub async fn claim(
     state: &AppState,
     worker_id: Uuid,
 ) -> Result<Option<WorkUnit>, ServiceError> {
-    let mut inner = state.inner.write().await;
-    let provider = inner
-        .providers
-        .get_mut(&worker_id)
-        .ok_or(ServiceError::NotFound)?;
-    provider.last_heartbeat = providers::now();
-    provider.status = WorkerStatus::Online;
-    let capabilities = provider.capabilities.clone();
-    tracing::debug!(%worker_id, "provider requesting work");
-    // Provider polling claims compatible work or returns its current assignment.
-    let Some(work) = inner.scheduler.assign(worker_id, &capabilities) else {
-        tracing::debug!(%worker_id, "no queued work available");
-        return Ok(None);
+    let work = {
+        let mut inner = state.inner.write().await;
+        let provider = inner
+            .providers
+            .get_mut(&worker_id)
+            .ok_or(ServiceError::NotFound)?;
+        provider.last_heartbeat = providers::now();
+        provider.status = WorkerStatus::Online;
+        let capabilities = provider.capabilities.clone();
+        let blocked_jobs = inner.reaping_jobs.clone();
+        tracing::debug!(%worker_id, "provider requesting work");
+        let Some(work) = inner.scheduler.assign_excluding(
+            worker_id,
+            &capabilities,
+            &blocked_jobs,
+        ) else {
+            tracing::debug!(%worker_id, "no queued work available");
+            return Ok(None);
+        };
+        if !inner.pending_work.insert(work.id) {
+            return Ok(None);
+        }
+        work
     };
-    if let Some(database) = &state.database
-        && let Err(error) = database.assign_work(&work).await
-    {
+
+    if let Err(error) = state.storage.assign_work(&work).await {
+        state.inner.write().await.pending_work.remove(&work.id);
         tracing::error!(%error, work_id = %work.id, "failed to persist work assignment");
         return Err(ServiceError::Internal);
     }
+
+    let mut inner = state.inner.write().await;
+    inner.pending_work.remove(&work.id);
     inner.jobs.insert(work.job_id, JobStatus::Running);
     tracing::info!(%worker_id, work_id = %work.id, job_id = %work.job_id,
         "work assigned");
@@ -41,38 +54,48 @@ pub async fn complete(
     state: &AppState,
     result: WorkResult,
 ) -> Result<(), ServiceError> {
-    let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
-    let work = inner
-        .scheduler
-        .assignment(result.work_id, result.worker_id, job_id)
-        .ok_or(ServiceError::Conflict)?;
-    let exhausts_attempts =
-        !result.output.success && inner.scheduler.will_exhaust(&work);
-    let (status, task_status) = if result.output.success {
-        (JobStatus::Completed(result.output.clone()), "completed")
-    } else if exhausts_attempts {
-        (JobStatus::Failed(result.output.clone()), "failed")
-    } else {
-        (JobStatus::Queued, "queued")
+    let (work, status, task_status) = {
+        let mut inner = state.inner.write().await;
+        let work = inner
+            .scheduler
+            .assignment(result.work_id, result.worker_id, job_id)
+            .ok_or(ServiceError::Conflict)?;
+        if !inner.pending_work.insert(work.id) {
+            return Err(ServiceError::Conflict);
+        }
+        let exhausts_attempts =
+            !result.output.success && inner.scheduler.will_exhaust(&work);
+        let (status, task_status) = if result.output.success {
+            (JobStatus::Completed(result.output.clone()), "completed")
+        } else if exhausts_attempts {
+            (JobStatus::Failed(result.output.clone()), "failed")
+        } else {
+            (JobStatus::Queued, "queued")
+        };
+        (work, status, task_status)
     };
-    if let Some(database) = &state.database
-        && let Err(error) = database
-            .save_result(
-                &work,
-                result.worker_id,
-                &result.output,
-                &status,
-                task_status,
-            )
-            .await
+
+    if let Err(error) = state
+        .storage
+        .save_result(
+            &work,
+            result.worker_id,
+            &result.output,
+            &status,
+            task_status,
+        )
+        .await
     {
+        state.inner.write().await.pending_work.remove(&work.id);
         tracing::error!(%error, work_id = %result.work_id, "failed to persist work result");
         return Err(ServiceError::Internal);
     }
 
+    let mut inner = state.inner.write().await;
+    inner.pending_work.remove(&work.id);
     if result.output.success {
         inner
             .scheduler
@@ -100,25 +123,59 @@ pub async fn complete(
 }
 
 pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
-    let mut inner = state.inner.write().await;
-    // Expired leases are retried or marked exhausted; the broker runs this periodically.
-    let reaped = inner.scheduler.reap_expired();
+    let reaped = {
+        let mut inner = state.inner.write().await;
+        let pending_work = inner.pending_work.clone();
+        let reaped = inner.scheduler.reap_expired_excluding(&pending_work);
+        for work in reaped.retried.iter().chain(reaped.exhausted.iter()) {
+            inner.reaping_jobs.insert(work.job_id);
+        }
+        for work in &reaped.retried {
+            tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
+                "work lease expired; requeued");
+            inner.jobs.insert(work.job_id, JobStatus::Queued);
+        }
+        for work in &reaped.exhausted {
+            tracing::error!(job_id = %work.job_id, attempts = work.attempts,
+                "work lease expired; job exhausted its attempts");
+            let status = JobStatus::Failed(JobResult {
+                job_id: work.job_id,
+                success: false,
+                result: serde_json::json!({
+                    "error": format!("work lease expired after {} attempts", work.attempts)
+                }),
+            });
+            inner.jobs.insert(work.job_id, status);
+        }
+
+        let now = providers::now();
+        for provider in inner.providers.values_mut() {
+            if now.saturating_sub(provider.last_heartbeat) > 20 {
+                provider.status = WorkerStatus::Offline;
+            }
+        }
+        reaped
+    };
+
+    let blocked_jobs: Vec<_> = reaped
+        .retried
+        .iter()
+        .chain(reaped.exhausted.iter())
+        .map(|work| work.job_id)
+        .collect();
     for work in reaped.retried {
-        tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
-            "work lease expired; requeued");
-        inner.jobs.insert(work.job_id, JobStatus::Queued);
-        if let Some(database) = &state.database
-            && let Err(error) = database
-                .save_reaped_work(&work, &JobStatus::Queued, "queued")
-                .await
+        if let Err(error) = state
+            .storage
+            .save_reaped_work(&work, &JobStatus::Queued, "queued")
+            .await
         {
+            clear_reaping_jobs(state, &blocked_jobs).await;
             tracing::error!(%error, job_id = %work.job_id, "failed to persist requeued task");
             return Err(ServiceError::Internal);
         }
+        state.inner.write().await.reaping_jobs.remove(&work.job_id);
     }
     for work in reaped.exhausted {
-        tracing::error!(job_id = %work.job_id, attempts = work.attempts,
-            "work lease expired; job exhausted its attempts");
         let status = JobStatus::Failed(JobResult {
             job_id: work.job_id,
             success: false,
@@ -126,23 +183,25 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
                 "error": format!("work lease expired after {} attempts", work.attempts)
             }),
         });
-        inner.jobs.insert(work.job_id, status.clone());
-        if let Some(database) = &state.database
-            && let Err(error) =
-                database.save_reaped_work(&work, &status, "failed").await
+        if let Err(error) = state
+            .storage
+            .save_reaped_work(&work, &status, "failed")
+            .await
         {
+            clear_reaping_jobs(state, &blocked_jobs).await;
             tracing::error!(%error, job_id = %work.job_id, "failed to persist exhausted task");
             return Err(ServiceError::Internal);
         }
-    }
-
-    let now = providers::now();
-    for provider in inner.providers.values_mut() {
-        if now.saturating_sub(provider.last_heartbeat) > 20 {
-            provider.status = WorkerStatus::Offline;
-        }
+        state.inner.write().await.reaping_jobs.remove(&work.job_id);
     }
     Ok(())
+}
+
+async fn clear_reaping_jobs(state: &AppState, job_ids: &[Uuid]) {
+    let mut inner = state.inner.write().await;
+    for job_id in job_ids {
+        inner.reaping_jobs.remove(job_id);
+    }
 }
 
 #[cfg(test)]

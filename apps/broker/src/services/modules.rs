@@ -1,4 +1,4 @@
-//! In-memory WASM binaries addressed by their SHA-256 hash.
+//! WASM binaries addressed by their SHA-256 hash.
 use super::ServiceError;
 use crate::state::AppState;
 use protocol::WasmModule;
@@ -19,18 +19,10 @@ pub async fn store(
     }
     // The execution runtime performs full compilation and import validation.
     let hash = hex::encode(Sha256::digest(bytes));
-    if let Some(database) = &state.database
-        && let Err(error) = database.store_module(&hash, bytes).await
-    {
+    if let Err(error) = state.store_module(&hash, bytes).await {
         tracing::error!(%error, %hash, "failed to persist WASM module");
         return Err(ServiceError::Internal);
     }
-    state
-        .inner
-        .write()
-        .await
-        .modules
-        .insert(hash.clone(), Arc::from(bytes));
     tracing::info!(%hash, size = bytes.len(), "WASM module stored");
     Ok(WasmModule {
         hash,
@@ -42,14 +34,8 @@ pub async fn get(
     state: &AppState,
     hash: &str,
 ) -> Result<Option<Arc<[u8]>>, ServiceError> {
-    if let Some(bytes) = state.inner.read().await.modules.get(hash).cloned() {
-        return Ok(Some(bytes));
-    }
-    if let Some(database) = &state.database {
-        return database.get_module(hash).await.map_err(|error| {
-            tracing::error!(%error, %hash, "failed to load WASM module");
-            ServiceError::Internal
-        });
-    }
-    Ok(None)
+    state.get_module(hash).await.map_err(|error| {
+        tracing::error!(%error, %hash, "failed to load WASM module");
+        ServiceError::Internal
+    })
 }
