@@ -1,0 +1,16 @@
+body {
+    margin: 3rem auto;
+    padding: 0 1rem;
+    max-width: 42rem;
+    font: 1rem/1.6 system-ui, sans-serif;
+    color: #192c3a;
+    background: #f5f8fa;
+}
+button {
+    padding: 0.6rem 1rem;
+    margin-right: 0.5rem;
+    cursor: pointer;
+}
+dt { font-weight: 600; }
+dd { margin: 0 0 1rem; overflow-wrap: anywhere; }
+#error { color: #a32020; }

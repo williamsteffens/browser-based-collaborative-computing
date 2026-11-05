@@ -58,6 +58,8 @@ pub trait ProviderTransport: Send + Sync {
         worker_id: Uuid,
     ) -> Result<Option<WorkUnit>, TransportError>;
     async fn submit(&self, result: &WorkResult) -> Result<(), TransportError>;
+    async fn fetch_module(&self, hash: &str)
+    -> Result<Vec<u8>, TransportError>;
 }
 
 pub fn connect(
