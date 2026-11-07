@@ -13,6 +13,7 @@ pub struct AppState {
 #[derive(Default)]
 pub(crate) struct BrokerState {
     pub modules: HashMap<String, Arc<[u8]>>,
+    pub blobs: HashMap<Uuid, Arc<[u8]>>,
     pub jobs: HashMap<Uuid, JobStatus>,
     pub scheduler: Scheduler,
     pub providers: HashMap<Uuid, WorkerInfo>,

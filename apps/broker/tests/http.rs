@@ -81,6 +81,59 @@ async fn heartbeat_for_registered_provider_returns_no_content() {
 }
 
 #[tokio::test]
+async fn blobs_upload_as_multipart_and_download_as_bytes() {
+    let app = server::router(AppState::default());
+    let data: &[u8] = b"\0\xff\x10";
+    let form = [
+        b"--x\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n",
+        data,
+        b"\r\n--x--\r\n",
+    ]
+    .concat();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/blobs")
+                .header("content-type", "multipart/form-data; boundary=x")
+                .body(Body::from(form))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    let blob: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(blob["size"], data.len());
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/blobs/{}", blob["id"].as_str().unwrap()))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    assert_eq!(body.as_ref(), data);
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/blobs/{}", uuid::Uuid::new_v4()))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
     use serde_json::json;
 
