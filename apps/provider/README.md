@@ -29,6 +29,37 @@ The provider can be ran natively using the Rust implementation (mainly used for 
 cargo run -p provider
 ```
 
+WASI preview 1 modules are also supported. The primary way data is input and outputted is using stdin and stdout. The following example shows how to compile a WASI module and how to upload and run it.
+
+```cpp
+#include <cctype>
+#include <cstdio>
+
+extern "C" __attribute__((export_name("upper"))) int upper() {
+    int count = 0;
+    for (int c; (c = std::getchar()) != EOF; ++count) {
+        std::putchar(std::toupper(c));
+    }
+    std::fflush(stdout);
+    return count;
+}
+```
+
+```bash
+"$WASI_SDK/bin/clang++" --target=wasm32-wasip1 -mexec-model=reactor -O2 \
+    upper.cpp -o upper.wasm
+curl --data-binary @upper.wasm http://127.0.0.1:42069/modules
+echo hello > input.txt
+curl -F file=@input.txt http://127.0.0.1:42069/blobs
+curl -H 'Content-Type: application/json' \
+    -d '{"module_hash":"HASH",
+         "rpc":{"function":"upper","arguments":[]},
+         "input_blob":"INPUT_ID"}' \
+    http://127.0.0.1:42069/jobs
+curl http://127.0.0.1:42069/jobs/JOB_ID
+curl -o output.txt http://127.0.0.1:42069/blobs/OUTPUT_ID
+```
+
 ### Browser provider
 
 Build the provider before starting the broker:

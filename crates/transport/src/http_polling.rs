@@ -1,8 +1,11 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use protocol::{WorkResult, WorkUnit, WorkerRegistration};
-use reqwest::{Client, Response, Url};
+use protocol::{Blob, WorkResult, WorkUnit, WorkerRegistration};
+use reqwest::{
+    Client, Response, Url,
+    multipart::{Form, Part},
+};
 use uuid::Uuid;
 
 use crate::{ProviderTransport, TransportError, TransportInfo, TransportKind};
@@ -48,6 +51,23 @@ impl HttpPolling {
         self.base
             .join(path)
             .map_err(|error| TransportError::Configuration(error.to_string()))
+    }
+
+    async fn download(&self, path: &str) -> Result<Vec<u8>, TransportError> {
+        let response = self
+            .client
+            .get(self.endpoint(path)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+
+        let response = check_response(response).await?;
+
+        response
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(protocol_error)
     }
 }
 
@@ -141,21 +161,31 @@ impl ProviderTransport for HttpPolling {
         &self,
         hash: &str,
     ) -> Result<Vec<u8>, TransportError> {
-        let path = format!("modules/{hash}");
+        self.download(&format!("modules/{hash}")).await
+    }
+
+    async fn fetch_blob(&self, id: Uuid) -> Result<Vec<u8>, TransportError> {
+        self.download(&format!("blobs/{id}")).await
+    }
+
+    async fn upload_blob(
+        &self,
+        bytes: Vec<u8>,
+    ) -> Result<Uuid, TransportError> {
         let response = self
             .client
-            .get(self.endpoint(&path)?)
+            .post(self.endpoint("blobs")?)
+            .multipart(Form::new().part("file", Part::bytes(bytes)))
             .send()
             .await
             .map_err(connection_error)?;
 
-        let response = check_response(response).await?;
-
-        response
-            .bytes()
+        let blob: Blob = check_response(response)
+            .await?
+            .json()
             .await
-            .map(|b| b.to_vec())
-            .map_err(protocol_error)
+            .map_err(protocol_error)?;
+        Ok(blob.id)
     }
 }
 

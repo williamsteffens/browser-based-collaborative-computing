@@ -60,6 +60,10 @@ pub trait ProviderTransport: Send + Sync {
     async fn submit(&self, result: &WorkResult) -> Result<(), TransportError>;
     async fn fetch_module(&self, hash: &str)
     -> Result<Vec<u8>, TransportError>;
+    async fn fetch_blob(&self, id: Uuid) -> Result<Vec<u8>, TransportError>;
+    /// Store bytes as a new blob and return its ID.
+    async fn upload_blob(&self, bytes: Vec<u8>)
+    -> Result<Uuid, TransportError>;
 }
 
 pub fn connect(

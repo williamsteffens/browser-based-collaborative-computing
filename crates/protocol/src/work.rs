@@ -18,6 +18,8 @@ pub struct WorkUnit {
     pub rpc: Option<RpcCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_blob: Option<Uuid>,
 
     // Lease information
     pub assigned_worker: Option<Uuid>,

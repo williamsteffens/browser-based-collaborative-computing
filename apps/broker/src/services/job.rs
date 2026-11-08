@@ -21,13 +21,20 @@ pub async fn submit(
 ) -> Result<Job, ServiceError> {
     validate_submission(&request)?;
 
-    // Validate module availability and enqueue under the same lock.
+    // Validate module and input availability and enqueue under the same lock.
     let mut inner = state.inner.write().await;
     if let Some(hash) = &request.module_hash
         && !inner.modules.contains_key(hash)
     {
         return Err(ServiceError::InvalidRequest(
             "upload the referenced WASM module first",
+        ));
+    }
+    if let Some(id) = &request.input_blob
+        && !inner.blobs.contains_key(id)
+    {
+        return Err(ServiceError::InvalidRequest(
+            "upload the referenced input blob first",
         ));
     }
 
@@ -37,6 +44,7 @@ pub async fn submit(
         workload: request.workload,
         rpc: request.rpc,
         parameters: request.parameters,
+        input_blob: request.input_blob,
     };
 
     let work = WorkUnit {
@@ -46,6 +54,7 @@ pub async fn submit(
         workload: job.workload,
         rpc: job.rpc.clone(),
         parameters: job.parameters.clone(),
+        input_blob: job.input_blob,
         assigned_worker: None,
         lease_expires_at: None,
         attempts: 0,

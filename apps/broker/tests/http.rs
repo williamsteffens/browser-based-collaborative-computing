@@ -51,6 +51,16 @@ async fn post_json(
     .unwrap()
 }
 
+async fn get_json(app: axum::Router, path: &str) -> serde_json::Value {
+    let response = app
+        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{path}");
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
 #[tokio::test]
 async fn heartbeat_for_registered_provider_returns_no_content() {
     let app = server::router(AppState::default());
@@ -229,4 +239,53 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn wasm_jobs_pass_input_and_output_blobs_through() {
+    use broker::services::{blobs, modules};
+    use serde_json::json;
+
+    let state = AppState::default();
+    let module = modules::store(&state, b"\0asm\x01\0\0\0").await.unwrap();
+    let input = blobs::store(&state, b"input").await.unwrap();
+    let output = blobs::store(&state, b"output").await.unwrap();
+    let app = server::router(state);
+    let job = |input_blob: uuid::Uuid| {
+        json!({
+            "module_hash": module.hash,
+            "rpc": {"function": "run", "arguments": []},
+            "input_blob": input_blob,
+        })
+    };
+    let response =
+        post_json(app.clone(), "/jobs", job(uuid::Uuid::new_v4())).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = post_json(app.clone(), "/jobs", job(input.id)).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    let worker_id = uuid::Uuid::new_v4();
+    let registration = json!({"worker_id": worker_id, "hostname": "native"});
+    post_json(app.clone(), "/providers/register", registration).await;
+    let work =
+        get_json(app.clone(), &format!("/providers/{worker_id}/work")).await;
+    assert_eq!(work["input_blob"], json!(input.id));
+
+    let response = post_json(
+        app.clone(),
+        "/results",
+        json!({
+            "worker_id": worker_id,
+            "work_id": work["id"],
+            "job_id": work["job_id"],
+            "success": true,
+            "result": null,
+            "output_blob": output.id,
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let job_id = work["job_id"].as_str().unwrap();
+    let status = get_json(app, &format!("/jobs/{job_id}")).await;
+    assert_eq!(status["Completed"]["output_blob"], json!(output.id));
 }
