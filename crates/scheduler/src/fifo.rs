@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 #[path = "interface.rs"]
@@ -13,32 +13,15 @@ pub use interface::{
 use protocol::{Capabilities, WorkUnit};
 use uuid::Uuid;
 
+mod shared;
+use shared::{SchedulerState, TaskDependency, is_valid_json_pointer};
+
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
 pub const STRATEGY: &str = "fifo";
 
 pub struct Scheduler {
-    queue: VecDeque<WorkUnit>,
-    in_flight: HashMap<Uuid, InFlight>,
-    target_workers: HashMap<Uuid, Uuid>,
-    task_parents: HashMap<Uuid, Vec<TaskDependency>>,
-    completed_tasks: HashSet<Uuid>,
-    completed_results: HashMap<Uuid, serde_json::Value>,
-    pending_result_consumers: HashMap<Uuid, usize>,
-    blocked_tasks: HashSet<Uuid>,
-    lease: Duration,
-    max_attempts: u32,
-}
-
-struct InFlight {
-    work: WorkUnit,
-    worker: Uuid,
-    expires_at: Instant,
-}
-
-struct TaskDependency {
-    parent: Uuid,
-    result_mapping: Option<ResultMapping>,
+    state: SchedulerState,
 }
 
 impl Default for Scheduler {
@@ -53,26 +36,14 @@ impl Scheduler {
         lease: Duration,
         max_attempts: u32,
     ) -> Result<Self, &'static str> {
-        if max_attempts == 0 {
-            return Err("max_attempts must be greater than zero");
-        }
         Ok(Self {
-            queue: VecDeque::new(),
-            in_flight: HashMap::new(),
-            target_workers: HashMap::new(),
-            task_parents: HashMap::new(),
-            completed_tasks: HashSet::new(),
-            completed_results: HashMap::new(),
-            pending_result_consumers: HashMap::new(),
-            blocked_tasks: HashSet::new(),
-            lease,
-            max_attempts,
+            state: SchedulerState::new(lease, max_attempts)?,
         })
     }
 
     /// Queues work for a compatible worker to claim.
     pub fn submit(&mut self, work: WorkUnit) {
-        self.queue.push_back(work);
+        self.state.submit(work);
     }
 
     /// Queues a single job using FIFO order; processor estimates are ignored.
@@ -94,12 +65,14 @@ impl Scheduler {
         let (task_indices, topological) =
             validate_workflow(&tasks, &dependencies)?;
         if tasks.iter().any(|task| {
-            self.target_workers.contains_key(&task.work.job_id)
+            self.state.target_workers.contains_key(&task.work.job_id)
                 || self
+                    .state
                     .queue
                     .iter()
                     .any(|queued| queued.job_id == task.work.job_id)
                 || self
+                    .state
                     .in_flight
                     .values()
                     .any(|active| active.work.job_id == task.work.job_id)
@@ -139,8 +112,10 @@ impl Scheduler {
                 .filter(|dependency| dependency.to == task.task_id)
             {
                 let parent_index = task_indices[dependency.from.as_str()];
-                let parent_worker =
-                    self.target_workers.get(&tasks[parent_index].work.job_id);
+                let parent_worker = self
+                    .state
+                    .target_workers
+                    .get(&tasks[parent_index].work.job_id);
                 let communication_cost = if parent_worker == Some(&worker_id) {
                     0
                 } else {
@@ -161,18 +136,22 @@ impl Scheduler {
                 start_time: start,
                 end_time: end,
             });
-            self.target_workers.insert(task.work.job_id, worker_id);
+            self.state
+                .target_workers
+                .insert(task.work.job_id, worker_id);
         }
         schedule.sort_by_key(|entry| task_indices[entry.task_id.as_str()]);
 
         for task in tasks {
-            self.task_parents.insert(
+            self.state.task_parents.insert(
                 task.work.job_id,
                 task_parents.remove(&task.work.job_id).unwrap_or_default(),
             );
-            self.queue.push_back(task.work);
+            self.state.queue.push_back(task.work);
         }
-        self.pending_result_consumers.extend(pending_consumers);
+        self.state
+            .pending_result_consumers
+            .extend(pending_consumers);
         Ok(schedule)
     }
 
@@ -183,82 +162,12 @@ impl Scheduler {
         worker: Uuid,
         capabilities: &Capabilities,
     ) -> Option<WorkUnit> {
-        if let Some(assignment) =
-            self.in_flight.values().find(|item| item.worker == worker)
-        {
-            return (assignment.expires_at > Instant::now())
-                .then(|| assignment.work.clone());
-        }
-
-        let position = self.queue.iter().position(|work| {
-            capabilities.can_run(work)
-                && self
-                    .target_workers
-                    .get(&work.job_id)
-                    .is_none_or(|target| *target == worker)
-                && self.task_parents.get(&work.job_id).is_none_or(|parents| {
-                    parents.iter().all(|dependency| {
-                        self.completed_tasks.contains(&dependency.parent)
-                    })
-                })
-        })?;
-        let mut work = self.queue.get(position)?.clone();
-        if let Some(parents) = self.task_parents.get(&work.job_id) {
-            for dependency in parents {
-                let Some(mapping) = &dependency.result_mapping else {
-                    continue;
-                };
-                let Some(result) =
-                    self.completed_results.get(&dependency.parent)
-                else {
-                    return None;
-                };
-                let Some(value) = result.pointer(&mapping.source) else {
-                    return None;
-                };
-                let Some(target) =
-                    work.parameters.as_mut().and_then(|parameters| {
-                        parameters.pointer_mut(&mapping.target)
-                    })
-                else {
-                    return None;
-                };
-                *target = value.clone();
-            }
-        }
-        self.queue.remove(position);
-        work.id = Uuid::new_v4();
-        work.attempts += 1;
-        work.assigned_worker = Some(worker);
-        work.lease_expires_at =
-            Some(unix_seconds().saturating_add(self.lease.as_secs()));
-        let expires_at = Instant::now() + self.lease;
-        self.in_flight.insert(
-            work.id,
-            InFlight {
-                work: work.clone(),
-                worker,
-                expires_at,
-            },
-        );
-        Some(work)
+        self.state.assign(worker, capabilities)
     }
 
     /// Renews all active assignments belonging to this worker.
     pub fn heartbeat(&mut self, worker: Uuid) -> bool {
-        let now = Instant::now();
-        let expires_at = Instant::now() + self.lease;
-        let lease_expires_at =
-            unix_seconds().saturating_add(self.lease.as_secs());
-        let mut renewed = false;
-        for assignment in self.in_flight.values_mut() {
-            if assignment.worker == worker && assignment.expires_at > now {
-                assignment.expires_at = expires_at;
-                assignment.work.lease_expires_at = Some(lease_expires_at);
-                renewed = true;
-            }
-        }
-        renewed
+        self.state.heartbeat(worker)
     }
 
     /// Removes an assignment only if the submitting worker still owns it.
@@ -269,34 +178,13 @@ impl Scheduler {
         job_id: Uuid,
         result: &serde_json::Value,
     ) -> Result<Option<WorkUnit>, &'static str> {
-        let Some(assignment) = self.in_flight.get(&work_id) else {
-            return Ok(None);
-        };
-        if assignment.worker != worker
-            || assignment.work.job_id != job_id
-            || assignment.expires_at <= Instant::now()
-        {
-            return Ok(None);
-        }
-        if self.task_parents.values().flatten().any(|dependency| {
-            dependency.parent == job_id
-                && dependency.result_mapping.as_ref().is_some_and(|mapping| {
-                    result.pointer(&mapping.source).is_none()
-                })
-        }) {
-            return Err("workflow result mapping source pointer was not found");
-        }
-        let Some(work) = self.take_assignment(work_id, worker, job_id) else {
-            return Ok(None);
-        };
-        self.release_result_consumers(work.job_id);
-        if self.task_parents.contains_key(&work.job_id) {
-            self.completed_tasks.insert(work.job_id);
-        }
-        if self.pending_result_consumers.contains_key(&job_id) {
-            self.completed_results.insert(job_id, result.clone());
-        }
-        Ok(Some(work))
+        self.state.complete(
+            work_id,
+            worker,
+            job_id,
+            result,
+            "workflow result mapping source pointer was not found",
+        )
     }
 
     /// Returns failed work to the queue, or exhausts it after the attempt limit.
@@ -306,121 +194,12 @@ impl Scheduler {
         worker: Uuid,
         job_id: Uuid,
     ) -> Option<FailureDisposition> {
-        let mut work = self.take_assignment(work_id, worker, job_id)?;
-        work.assigned_worker = None;
-        work.lease_expires_at = None;
-        if work.attempts >= self.max_attempts {
-            self.release_result_consumers(work.job_id);
-            let blocked = self.block_dependents(work.job_id);
-            Some(FailureDisposition::Exhausted { work, blocked })
-        } else {
-            self.queue.push_front(work.clone());
-            Some(FailureDisposition::Retrying(work))
-        }
+        self.state.fail(work_id, worker, job_id)
     }
 
     /// Requeues expired assignments and returns work that exceeded its attempts.
     pub fn reap_expired(&mut self) -> ReapedWork {
-        let now = Instant::now();
-        let mut expired: Vec<_> = self
-            .in_flight
-            .iter()
-            .filter(|(_, item)| item.expires_at <= now)
-            .map(|(id, item)| (*id, item.expires_at))
-            .collect();
-        expired.sort_by_key(|(_, expires_at)| std::cmp::Reverse(*expires_at));
-
-        let mut reaped = ReapedWork {
-            retried: Vec::new(),
-            exhausted: Vec::new(),
-            blocked: Vec::new(),
-        };
-        for (id, _) in expired {
-            let Some(mut work) =
-                self.in_flight.remove(&id).map(|item| item.work)
-            else {
-                continue;
-            };
-            work.assigned_worker = None;
-            work.lease_expires_at = None;
-            if work.attempts >= self.max_attempts {
-                self.release_result_consumers(work.job_id);
-                reaped.blocked.extend(self.block_dependents(work.job_id));
-                reaped.exhausted.push(work);
-            } else {
-                self.queue.push_front(work.clone());
-                reaped.retried.push(work);
-            }
-        }
-        reaped
-    }
-
-    fn take_assignment(
-        &mut self,
-        work_id: Uuid,
-        worker: Uuid,
-        job_id: Uuid,
-    ) -> Option<WorkUnit> {
-        let assignment = self.in_flight.get(&work_id)?;
-        if assignment.worker != worker
-            || assignment.work.job_id != job_id
-            || assignment.expires_at <= Instant::now()
-        {
-            return None;
-        }
-        self.in_flight.remove(&work_id).map(|item| item.work)
-    }
-
-    fn block_dependents(&mut self, task_id: Uuid) -> Vec<WorkUnit> {
-        let mut blocked = Vec::new();
-        let mut frontier = vec![task_id];
-        while let Some(parent) = frontier.pop() {
-            let children: Vec<_> = self
-                .task_parents
-                .iter()
-                .filter(|(_, parents)| {
-                    parents.iter().any(|dependency| dependency.parent == parent)
-                })
-                .map(|(child, _)| *child)
-                .collect();
-            for child in children {
-                if !self.blocked_tasks.insert(child) {
-                    continue;
-                }
-                self.release_result_consumers(child);
-                if let Some(position) =
-                    self.queue.iter().position(|work| work.job_id == child)
-                    && let Some(work) = self.queue.remove(position)
-                {
-                    blocked.push(work);
-                }
-                frontier.push(child);
-            }
-        }
-        blocked
-    }
-
-    fn release_result_consumers(&mut self, task_id: Uuid) {
-        let parents: Vec<_> = self
-            .task_parents
-            .get(&task_id)
-            .into_iter()
-            .flatten()
-            .filter(|dependency| dependency.result_mapping.is_some())
-            .map(|dependency| dependency.parent)
-            .collect();
-        for parent in parents {
-            let Some(remaining) =
-                self.pending_result_consumers.get_mut(&parent)
-            else {
-                continue;
-            };
-            *remaining -= 1;
-            if *remaining == 0 {
-                self.pending_result_consumers.remove(&parent);
-                self.completed_results.remove(&parent);
-            }
-        }
+        self.state.reap_expired()
     }
 }
 
@@ -537,31 +316,6 @@ fn validate_workflow<'a>(
     Ok((task_indices, topological))
 }
 
-fn is_valid_json_pointer(pointer: &str) -> bool {
-    if pointer.is_empty() {
-        return true;
-    }
-    if !pointer.starts_with('/') {
-        return false;
-    }
-    pointer.split('/').skip(1).all(|token| {
-        let mut chars = token.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '~' && !matches!(chars.next(), Some('0' | '1')) {
-                return false;
-            }
-        }
-        true
-    })
-}
-
-fn unix_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,7 +360,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(assigned.job_id, built_in.job_id);
-        assert_eq!(scheduler.queue.front().unwrap().job_id, wasm.job_id);
+        assert_eq!(scheduler.state.queue.front().unwrap().job_id, wasm.job_id);
     }
 
     #[test]
