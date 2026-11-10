@@ -13,7 +13,7 @@ use std::net::SocketAddr;
 use transport::TransportKind;
 use uuid::Uuid;
 
-/// Runs a broker on a free port and returns its address.
+/// Starts a broker on a free port.
 async fn start(state: AppState) -> SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -33,7 +33,7 @@ async fn provider_completes_a_job_over_websocket() {
     .unwrap();
     let worker_id = Uuid::new_v4();
 
-    // Register, then ask for work while the queue is empty.
+    // Register. The queue is empty.
     broker
         .register(&WorkerRegistration {
             worker_id,
@@ -78,12 +78,11 @@ async fn provider_completes_a_job_over_websocket() {
         Some(JobStatus::Completed(_))
     ));
 
-    // Broker errors keep their status code, so the provider's retry logic
-    // works unchanged.
+    // Errors keep their status code.
     let error = broker.heartbeat(Uuid::new_v4()).await.unwrap_err();
     assert!(error.is_not_found(), "{error}");
 
-    // Dropping the transport closes the socket; the broker notices at once.
+    // Closing the socket marks the provider Offline.
     drop(broker);
     for _ in 0..50 {
         let offline = providers::list(&state).await.iter().any(|provider| {

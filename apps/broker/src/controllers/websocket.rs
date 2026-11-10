@@ -31,26 +31,18 @@ async fn upgrade(
 
 /// Talks to one provider for as long as it stays connected.
 async fn serve(mut socket: WebSocket, state: AppState) {
-    // The provider on this connection, taken from its last accepted
-    // message, so we know who left when the connection closes.
     let mut worker_id = None;
-
-    // 1. Wait for the next message. None means the connection is gone.
     while let Some(Ok(message)) = socket.recv().await {
-        // 2. We only understand text frames. Skip pings, stop on close.
         let text = match message {
             Message::Text(text) => text,
             Message::Close(_) => break,
             _ => continue,
         };
 
-        // 3. Parse the JSON and work out the reply.
         let reply = match serde_json::from_str::<ProviderMessage>(&text) {
             Ok(request) => {
                 let sender = sender_of(&request);
                 let reply = dispatch(&state, request).await;
-                // A rejected request (unknown worker, ...) says nothing
-                // about who owns this connection.
                 if !matches!(reply, BrokerMessage::Error { .. }) {
                     worker_id = Some(sender);
                 }
@@ -62,14 +54,12 @@ async fn serve(mut socket: WebSocket, state: AppState) {
             },
         };
 
-        // 4. Send the reply back as JSON text.
         let json = serde_json::to_string(&reply).unwrap();
         if socket.send(Message::text(json)).await.is_err() {
             break;
         }
     }
 
-    // 5. The connection is gone. Mark the provider offline right away.
     if let Some(worker_id) = worker_id {
         providers::disconnect(&state, worker_id).await;
     }
@@ -113,7 +103,7 @@ async fn dispatch(state: &AppState, request: ProviderMessage) -> BrokerMessage {
     }
 }
 
-/// Reuses the HTTP status codes (400/404/409) for errors from the services.
+/// Reuses the HTTP status codes for errors from the services.
 fn error_reply(error: ServiceError) -> BrokerMessage {
     let (status, message) = super::routes::service_error(error);
     BrokerMessage::Error {

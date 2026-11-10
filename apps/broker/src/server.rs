@@ -28,7 +28,7 @@ pub fn router_for_transport(
 
     let api = match kind {
         transport::TransportKind::HttpPolling => controllers::routes::router(),
-        // HTTP routes stay for clients; /ws is added for providers.
+        // /ws on top of the HTTP routes.
         transport::TransportKind::WebSocket => controllers::routes::router()
             .merge(controllers::websocket::router()),
     };

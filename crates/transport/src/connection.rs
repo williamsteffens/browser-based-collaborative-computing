@@ -90,6 +90,10 @@ mod tests {
             "http-polling".parse::<TransportKind>().unwrap(),
             TransportKind::HttpPolling
         );
+        assert_eq!(
+            "websocket".parse::<TransportKind>().unwrap(),
+            TransportKind::WebSocket
+        );
         for name in ["webtransport", "in-memory", "invalid"] {
             assert!(
                 name.parse::<TransportKind>()

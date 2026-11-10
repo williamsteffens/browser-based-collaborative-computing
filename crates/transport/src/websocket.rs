@@ -13,7 +13,9 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
-use crate::{ProviderTransport, TransportError, http_polling::HttpPolling};
+use crate::{
+    ProviderTransport, TransportError, TransportKind, http_polling::HttpPolling,
+};
 
 /// What the provider can send.
 #[derive(Debug, Serialize, Deserialize)]
@@ -39,7 +41,7 @@ pub enum BrokerMessage {
 /// One open connection to the broker.
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-/// How long to wait for the broker before giving up.
+/// Max wait for the broker.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Provider side of the WebSocket transport.
@@ -50,9 +52,8 @@ pub struct WebSocketTransport {
 }
 
 impl WebSocketTransport {
-    /// Turns the broker address into the address of its /ws endpoint.
+    /// Builds the /ws address.
     pub fn new(broker: &str) -> Result<Self, TransportError> {
-        // http://127.0.0.1:42069  ->  ws://127.0.0.1:42069/ws
         let url = format!("{}/ws", broker.replacen("http", "ws", 1));
         Ok(Self {
             url,
@@ -61,15 +62,14 @@ impl WebSocketTransport {
         })
     }
 
-    /// Sends one message and waits for the one reply.
+    /// One message out, one reply back.
     async fn call(
         &self,
         message: ProviderMessage,
     ) -> Result<BrokerMessage, TransportError> {
-        // Take the lock. Only one call uses the connection at a time.
         let mut guard = self.socket.lock().await;
 
-        // Connect the first time, but wait at most TIMEOUT.
+        // Connect if needed.
         if guard.is_none() {
             let connecting = tokio_tungstenite::connect_async(&self.url);
             let (socket, _) = tokio::time::timeout(TIMEOUT, connecting)
@@ -80,7 +80,6 @@ impl WebSocketTransport {
         }
         let socket = guard.as_mut().unwrap();
 
-        // Send and receive.
         let result = exchange(socket, message).await;
         if matches!(result, Err(TransportError::Connection(_))) {
             *guard = None;
@@ -89,7 +88,7 @@ impl WebSocketTransport {
     }
 }
 
-/// Sends one message as JSON text and reads the one reply.
+/// Sends the message and reads the reply.
 async fn exchange(
     socket: &mut Socket,
     message: ProviderMessage,
@@ -100,26 +99,36 @@ async fn exchange(
         .await
         .map_err(connection_error)?;
 
-    // Wait for the reply, but at most TIMEOUT.
-    let received = tokio::time::timeout(TIMEOUT, socket.next())
+    let text = tokio::time::timeout(TIMEOUT, next_text(socket))
         .await
-        .map_err(|_| timed_out("waiting for the broker"))?;
+        .map_err(|_| timed_out("waiting for the broker"))??;
 
-    match received {
-        Some(Ok(Message::Text(text))) => {
-            match serde_json::from_str(&text).map_err(protocol_error)? {
-                BrokerMessage::Error { status, message } => {
-                    Err(TransportError::Http {
-                        status,
-                        details: message,
-                    })
-                }
-                reply => Ok(reply),
+    match serde_json::from_str(&text).map_err(protocol_error)? {
+        BrokerMessage::Error { status, message } => Err(TransportError::Http {
+            status,
+            details: message,
+        }),
+        reply => Ok(reply),
+    }
+}
+
+async fn next_text(socket: &mut Socket) -> Result<String, TransportError> {
+    loop {
+        match socket.next().await {
+            Some(Ok(Message::Text(text))) => return Ok(text.to_string()),
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+            Some(Ok(Message::Binary(_))) => {
+                return Err(TransportError::Protocol(
+                    "expected a text message".into(),
+                ));
+            }
+            Some(Err(error)) => return Err(connection_error(error)),
+            _ => {
+                return Err(TransportError::Connection(
+                    "broker closed the connection".into(),
+                ));
             }
         }
-        _ => Err(TransportError::Connection(
-            "broker closed the connection".into(),
-        )),
     }
 }
 
@@ -135,25 +144,35 @@ fn protocol_error(error: serde_json::Error) -> TransportError {
     TransportError::Protocol(error.to_string())
 }
 
-// The five operations the provider needs, each sent through `call`.
 #[async_trait]
 impl ProviderTransport for WebSocketTransport {
+    /// Checks that the broker runs websocket.
     async fn verify_broker(&self) -> Result<(), TransportError> {
-        Ok(())
+        self.http.verify_supports(TransportKind::WebSocket).await
     }
 
     async fn register(
         &self,
         registration: &WorkerRegistration,
     ) -> Result<(), TransportError> {
-        self.call(ProviderMessage::Register(registration.clone()))
-            .await?;
-        Ok(())
+        match self
+            .call(ProviderMessage::Register(registration.clone()))
+            .await?
+        {
+            BrokerMessage::Registered(_) => Ok(()),
+            reply => Err(TransportError::Protocol(format!(
+                "expected Registered, got {reply:?}"
+            ))),
+        }
     }
 
     async fn heartbeat(&self, worker_id: Uuid) -> Result<(), TransportError> {
-        self.call(ProviderMessage::Heartbeat { worker_id }).await?;
-        Ok(())
+        match self.call(ProviderMessage::Heartbeat { worker_id }).await? {
+            BrokerMessage::HeartbeatAck => Ok(()),
+            reply => Err(TransportError::Protocol(format!(
+                "expected HeartbeatAck, got {reply:?}"
+            ))),
+        }
     }
 
     async fn claim(
@@ -162,16 +181,22 @@ impl ProviderTransport for WebSocketTransport {
     ) -> Result<Option<WorkUnit>, TransportError> {
         match self.call(ProviderMessage::Claim { worker_id }).await? {
             BrokerMessage::Work(work) => Ok(work),
-            _ => Ok(None),
+            reply => Err(TransportError::Protocol(format!(
+                "expected Work, got {reply:?}"
+            ))),
         }
     }
 
     async fn submit(&self, result: &WorkResult) -> Result<(), TransportError> {
-        self.call(ProviderMessage::Submit(result.clone())).await?;
-        Ok(())
+        match self.call(ProviderMessage::Submit(result.clone())).await? {
+            BrokerMessage::Accepted => Ok(()),
+            reply => Err(TransportError::Protocol(format!(
+                "expected Accepted, got {reply:?}"
+            ))),
+        }
     }
 
-    /// Downloads a WASM module. Same GET /modules/{hash} as the HTTP transport.
+    /// Modules are fetched over HTTP.
     async fn fetch_module(
         &self,
         hash: &str,
