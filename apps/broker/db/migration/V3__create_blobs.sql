@@ -1,0 +1,5 @@
+CREATE TABLE blobs (
+    id UUID PRIMARY KEY,
+    content BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

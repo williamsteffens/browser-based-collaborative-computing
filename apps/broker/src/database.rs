@@ -281,6 +281,40 @@ impl Database {
         .await
         .context("failed to check whether WASM module exists")
     }
+
+    pub async fn store_blob(
+        &self,
+        id: Uuid,
+        bytes: &[u8],
+    ) -> anyhow::Result<()> {
+        sqlx::query("INSERT INTO blobs (id, content) VALUES ($1, $2)")
+            .bind(id)
+            .bind(bytes)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_blob(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<Arc<[u8]>>> {
+        let bytes = sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT content FROM blobs WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(bytes.map(Arc::from))
+    }
+
+    pub async fn blob_exists(&self, id: Uuid) -> anyhow::Result<bool> {
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM blobs WHERE id = $1)")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .context("failed to check whether blob exists")
+    }
 }
 
 // Update the status of a job in the database. If the job does not exist, return an error.

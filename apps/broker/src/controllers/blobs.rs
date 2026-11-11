@@ -1,6 +1,9 @@
 //! HTTP endpoints for uploading and downloading data blobs.
 
-use crate::{services::blobs, state::AppState};
+use crate::{
+    services::{ServiceError, blobs},
+    state::AppState,
+};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -37,11 +40,15 @@ async fn download_blob(
     Path(id): Path<Uuid>,
 ) -> Response {
     match blobs::get(&state, id).await {
-        Some(bytes) => (
+        Ok(Some(bytes)) => (
             [(header::CONTENT_TYPE, "application/octet-stream")],
             bytes.to_vec(),
         )
             .into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(ServiceError::Internal) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Err(error) => super::routes::service_error(error).into_response(),
     }
 }

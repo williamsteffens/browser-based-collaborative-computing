@@ -35,13 +35,19 @@ pub async fn submit(
             }
         }
     }
-    // Blobs are not persisted yet, so only the in-memory store is checked.
-    if let Some(id) = &request.input_blob
-        && !state.inner.read().await.blobs.contains_key(id)
-    {
-        return Err(ServiceError::InvalidRequest(
-            "upload the referenced input blob first",
-        ));
+    if let Some(id) = request.input_blob {
+        match state.blob_exists(id).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::InvalidRequest(
+                    "upload the referenced input blob first",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, %id, "failed to verify referenced input blob");
+                return Err(ServiceError::Internal);
+            }
+        }
     }
 
     let job = Job {
