@@ -3,6 +3,7 @@ export interface WorkUnit {
     job_id: string;
     module_hash?: string;
     rpc?: { function: string; arguments: number[] };
+    input_blob?: string;
 }
 
 export interface WorkResult {
@@ -11,4 +12,5 @@ export interface WorkResult {
     job_id: string;
     success: boolean;
     result: number | null | { error: string };
+    output_blob?: string;
 }

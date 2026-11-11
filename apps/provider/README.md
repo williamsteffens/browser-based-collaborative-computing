@@ -87,9 +87,10 @@ reclaim assignments when a tab disappears. Browser background throttling
 can also delay execution and polling.
 
 Uploaded modules must be standalone WebAssembly (for Rust, use
-`wasm32-unknown-unknown`) with no host imports. Calls use `rpc.function`
+`wasm32-unknown-unknown`) or WASI preview 1 modules, which use stdin and
+stdout as on the native provider. Calls use `rpc.function`
 and numeric `rpc.arguments`; supported values are i32/f32/f64, with a
-single finite numeric result or no result (`null`). WASI, i64, GPU execution,
+single finite numeric result or no result (`null`). i64, GPU execution,
 and built-in workloads are not supported by this provider. Each call gets
 a fresh instance. Compiled modules are cached (up to 16), and a worker is
 terminated after a 30-second execution timeout.
