@@ -10,4 +10,5 @@ pub enum ServiceError {
     InvalidRequest(&'static str),
     NotFound,
     Conflict,
+    Internal,
 }
