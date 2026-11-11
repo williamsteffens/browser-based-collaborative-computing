@@ -1,6 +1,6 @@
 mod cli;
 
-use broker::{server, state::AppState};
+use broker::{database::Database, server, state::AppState};
 use clap::Parser;
 use cli::{Cli, Command};
 use std::io::{self, IsTerminal};
@@ -65,5 +65,14 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::debug!("debug activity logging enabled");
 
-    server::run((host, port).into(), AppState::default(), transport).await
+    let state = match std::env::var("DATABASE_URL") {
+        Ok(database_url) => {
+            let database = Database::connect(&database_url).await?;
+            AppState::with_database(database).await?
+        }
+        Err(std::env::VarError::NotPresent) => AppState::default(),
+        Err(error) => return Err(error.into()),
+    };
+
+    server::run((host, port).into(), state, transport).await
 }

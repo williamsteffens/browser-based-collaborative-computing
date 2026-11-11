@@ -31,5 +31,9 @@ pub(super) fn service_error(
             StatusCode::CONFLICT,
             "unknown or mismatched assignment".into(),
         ),
+        ServiceError::Internal => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "broker persistence failed".into(),
+        ),
     }
 }

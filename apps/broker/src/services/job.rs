@@ -21,14 +21,19 @@ pub async fn submit(
 ) -> Result<Job, ServiceError> {
     validate_submission(&request)?;
 
-    // Validate module availability and enqueue under the same lock.
-    let mut inner = state.inner.write().await;
-    if let Some(hash) = &request.module_hash
-        && !inner.modules.contains_key(hash)
-    {
-        return Err(ServiceError::InvalidRequest(
-            "upload the referenced WASM module first",
-        ));
+    if let Some(hash) = &request.module_hash {
+        match state.module_exists(hash).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::InvalidRequest(
+                    "upload the referenced WASM module first",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, %hash, "failed to verify referenced WASM module");
+                return Err(ServiceError::Internal);
+            }
+        }
     }
 
     let job = Job {
@@ -51,6 +56,12 @@ pub async fn submit(
         attempts: 0,
     };
 
+    if let Err(error) = state.storage.create_job(&job, &work).await {
+        tracing::error!(%error, job_id = %job.id, "failed to persist submitted job");
+        return Err(ServiceError::Internal);
+    }
+
+    let mut inner = state.inner.write().await;
     inner.jobs.insert(job.id, JobStatus::Queued);
     // POST /jobs queues work for a compatible provider to claim.
     inner.scheduler.submit(work);
