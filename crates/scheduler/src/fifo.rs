@@ -3,18 +3,15 @@ use std::{
     time::Duration,
 };
 
-#[path = "interface.rs"]
-mod interface;
-pub use interface::{
-    FailureDisposition, ReapedWork, ResultMapping, ScheduleEntry,
-    WorkerEstimate, WorkflowDependency, WorkflowTask,
+pub use super::{
+    FailureDisposition, ReapedWork, ScheduleEntry, WorkerEstimate,
+    WorkflowDependency, WorkflowTask,
 };
 
 use protocol::{Capabilities, WorkUnit};
 use uuid::Uuid;
 
-mod shared;
-use shared::{SchedulerState, TaskDependency, is_valid_json_pointer};
+use super::shared::{SchedulerState, TaskDependency, is_valid_json_pointer};
 
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;

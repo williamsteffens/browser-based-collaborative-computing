@@ -88,21 +88,12 @@ impl SchedulerState {
                 let Some(mapping) = &dependency.result_mapping else {
                     continue;
                 };
-                let Some(result) =
-                    self.completed_results.get(&dependency.parent)
-                else {
-                    return None;
-                };
-                let Some(value) = result.pointer(&mapping.source) else {
-                    return None;
-                };
-                let Some(target) =
+                let result = self.completed_results.get(&dependency.parent)?;
+                let value = result.pointer(&mapping.source)?;
+                let target =
                     work.parameters.as_mut().and_then(|parameters| {
                         parameters.pointer_mut(&mapping.target)
-                    })
-                else {
-                    return None;
-                };
+                    })?;
                 *target = value.clone();
             }
         }
