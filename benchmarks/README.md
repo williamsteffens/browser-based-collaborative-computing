@@ -370,9 +370,12 @@ python -m benchmarks.harness.report \
 ```
 
 Open the generated `report.html` in your browser. It embeds Plotly and all
-chart data, so it works offline and can be shared as one file. Prometheus,
-Grafana, the broker, and providers do not need to be running. Install updated
-dependencies with `pip install -r benchmarks/requirements.txt` first.
+chart data, so it works offline and can be shared as one file. The chart
+library is compressed, and timelines render only the selected run. Use a
+current Chrome, Firefox, Edge, or Safari with gzip DecompressionStream
+support. Prometheus, Grafana, the broker, and providers do not need to be
+running. Install updated dependencies with
+`pip install -r benchmarks/requirements.txt` first.
 
 The report shows throughput, median latency, and p95 latency versus worker
 count, with one point per repetition and a colour per task. Only finished
@@ -384,6 +387,15 @@ Orange points mark successful drain completions, red points mark failures,
 and a dashed line marks the measurement-window boundary. Timeline positions
 use recorded wall-clock timestamps; latency values use monotonic elapsed time.
 
+The **Custom plot** section lets you pick X, left Y, an optional right Y,
+and scatter, line, or bar style. Changes redraw the plot immediately in the
+browser, offline. Choose `workers` and `computation_median_seconds` for
+worker count versus computation time, or `task` on X for named workloads.
+The task selector can restrict the plot to one workload. Numeric metrics
+include computation, throughput, latency, queue depth, CPU, and memory when
+available. Each point represents one completed run; missing values are
+skipped. The optional second Y-axis has an independent scale.
+
 Failed and partial experiments are supported: the report displays the saved
 experiment status, available samples, unfinished runs, and missing planned
 combinations. An incomplete last JSONL record is ignored. Statistics are
@@ -393,6 +405,37 @@ Regenerate the report to refresh a snapshot taken during a run.
 Choose another destination with `--output /tmp/benchmark-report.html`.
 The report command leaves measurement artifacts unchanged and writes only
 the HTML report.
+
+## Plot selected metrics
+
+Pass an experiment directory followed by X and Y field names from its run
+`summary.json` files. An optional third field uses the right Y-axis; the
+second field uses the left Y-axis. Choose `--type scatter` (the default),
+`--type line`, or `--type bar`:
+
+```bash
+python -m benchmarks.plot benchmark-results/YOUR-EXPERIMENT \
+    workers computation_median_seconds
+
+python -m benchmarks.plot benchmark-results/YOUR-EXPERIMENT \
+    workers computation_median_seconds throughput_jobs_per_second --type line
+```
+
+Use `task` as X to compare named workloads, or other summary fields such as
+`concurrent_clients`, `median_seconds`, `p95_seconds`, and
+`batch_completion_seconds`. Time fields ending in `_seconds` use seconds.
+An unknown field prints the available names.
+
+Each point is a saved run. With two Y-axes, colours match each metric to its
+axis and marker shapes distinguish run groups. With one Y-axis, colours
+distinguish groups. Groups use the remaining task, browser, worker-count,
+and client-count combinations. Missing values are skipped. Lines connect
+points in X order; repetitions are kept separately, without averaging or
+error bars. The two Y-axis scales are independent.
+
+The command saves HTML and prints its path. Override the path with
+`--output /tmp/my-plot.html`. The HTML works offline using the adjacent
+`plotly.min.js`; keep that file alongside the HTML when sharing it.
 
 ## Tests
 
