@@ -2,10 +2,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use protocol::{Blob, WorkResult, WorkUnit, WorkerRegistration};
-use reqwest::{
-    Client, Response, Url,
-    multipart::{Form, Part},
-};
+use reqwest::{Client, Response, Url};
 use uuid::Uuid;
 
 use crate::{ProviderTransport, TransportError, TransportInfo, TransportKind};
@@ -175,7 +172,7 @@ impl ProviderTransport for HttpPolling {
         let response = self
             .client
             .post(self.endpoint("blobs")?)
-            .multipart(Form::new().part("file", Part::bytes(bytes)))
+            .body(bytes)
             .send()
             .await
             .map_err(connection_error)?;

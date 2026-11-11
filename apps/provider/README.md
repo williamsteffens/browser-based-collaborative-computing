@@ -50,7 +50,7 @@ extern "C" __attribute__((export_name("upper"))) int upper() {
     upper.cpp -o upper.wasm
 curl --data-binary @upper.wasm http://127.0.0.1:42069/modules
 echo hello > input.txt
-curl -F file=@input.txt http://127.0.0.1:42069/blobs
+curl --data-binary @input.txt http://127.0.0.1:42069/blobs
 curl -H 'Content-Type: application/json' \
     -d '{"module_hash":"HASH",
          "rpc":{"function":"upper","arguments":[]},

@@ -91,23 +91,16 @@ async fn heartbeat_for_registered_provider_returns_no_content() {
 }
 
 #[tokio::test]
-async fn blobs_upload_as_multipart_and_download_as_bytes() {
+async fn blobs_upload_and_download_as_raw_bytes() {
     let app = server::router(AppState::default());
     let data: &[u8] = b"\0\xff\x10";
-    let form = [
-        b"--x\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n",
-        data,
-        b"\r\n--x--\r\n",
-    ]
-    .concat();
     let response = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/blobs")
-                .header("content-type", "multipart/form-data; boundary=x")
-                .body(Body::from(form))
+                .body(Body::from(data))
                 .unwrap(),
         )
         .await

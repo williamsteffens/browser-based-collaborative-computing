@@ -12,11 +12,9 @@ async function download(path: string): Promise<ArrayBuffer> {
 }
 
 async function upload(data: Blob): Promise<string> {
-    const body = new FormData();
-    body.append("file", data);
     const response = await fetch("/blobs", {
         method: "POST",
-        body,
+        body: data,
         signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
