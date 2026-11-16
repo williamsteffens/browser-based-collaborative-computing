@@ -271,6 +271,17 @@ impl Scheduler {
         self.state.assign(worker, capabilities)
     }
 
+    /// Assigns compatible work while excluding jobs being persisted.
+    pub fn assign_excluding(
+        &mut self,
+        worker: Uuid,
+        capabilities: &Capabilities,
+        blocked_jobs: &HashSet<Uuid>,
+    ) -> Option<WorkUnit> {
+        self.state
+            .assign_excluding(worker, capabilities, blocked_jobs)
+    }
+
     /// Renews all active assignments belonging to this worker.
     pub fn heartbeat(&mut self, worker: Uuid) -> bool {
         self.state.heartbeat(worker)
@@ -294,6 +305,21 @@ impl Scheduler {
         )
     }
 
+    /// Gets a live assignment without changing scheduler state.
+    pub fn assignment(
+        &self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<WorkUnit> {
+        self.state.assignment(work_id, worker, job_id)
+    }
+
+    /// Whether a failed attempt would exhaust this scheduler's retry limit.
+    pub fn will_exhaust(&self, work: &WorkUnit) -> bool {
+        self.state.will_exhaust(work)
+    }
+
     /// Returns failed work to the queue, or exhausts it after the attempt limit.
     pub fn fail(
         &mut self,
@@ -307,6 +333,14 @@ impl Scheduler {
     /// Requeues expired assignments and returns work that exceeded its attempts.
     pub fn reap_expired(&mut self) -> ReapedWork {
         self.state.reap_expired()
+    }
+
+    /// Reaps expired assignments except those currently being persisted.
+    pub fn reap_expired_excluding(
+        &mut self,
+        pending_work: &HashSet<Uuid>,
+    ) -> ReapedWork {
+        self.state.reap_expired_excluding(pending_work)
     }
 }
 

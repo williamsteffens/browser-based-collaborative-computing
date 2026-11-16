@@ -1,7 +1,7 @@
 //! HTTP endpoints for job submission and WASM module storage.
 
 use crate::{
-    services::{job, modules},
+    services::{ServiceError, job, modules},
     state::AppState,
 };
 use axum::{
@@ -83,10 +83,14 @@ async fn download_module(
     Path(hash): Path<String>,
 ) -> Response {
     match modules::get(&state, &hash).await {
-        Some(bytes) => {
+        Ok(Some(bytes)) => {
             ([(header::CONTENT_TYPE, "application/wasm")], bytes.to_vec())
                 .into_response()
         }
-        None => StatusCode::NOT_FOUND.into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(ServiceError::Internal) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Err(error) => super::routes::service_error(error).into_response(),
     }
 }

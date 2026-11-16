@@ -1,10 +1,45 @@
 services:
+    db:
+        image: postgres:17-alpine
+        ports:
+            - "127.0.0.1:5432:5432"
+        environment:
+            POSTGRES_DB: ${BROKER_DB_NAME:-bbcc}
+            POSTGRES_USER: ${BROKER_DB_USER:-bbcc}
+            POSTGRES_PASSWORD: ${BROKER_DB_PASSWORD:-bbcc}
+        volumes:
+            - postgres-data:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U ${BROKER_DB_USER:-bbcc} -d ${BROKER_DB_NAME:-bbcc}"]
+            interval: 2s
+            timeout: 5s
+            retries: 15
+
+    migrate:
+        image: flyway/flyway:11-alpine
+        command: migrate
+        environment:
+            FLYWAY_URL: jdbc:postgresql://db:5432/${BROKER_DB_NAME:-bbcc}
+            FLYWAY_USER: ${BROKER_DB_USER:-bbcc}
+            FLYWAY_PASSWORD: ${BROKER_DB_PASSWORD:-bbcc}
+            FLYWAY_LOCATIONS: filesystem:/flyway/sql
+        volumes:
+            - ./apps/broker/db/migration:/flyway/sql:ro
+        depends_on:
+            db:
+                condition: service_healthy
+
     broker:
         build:
             context: .
             target: broker
+        environment:
+            DATABASE_URL: ${DATABASE_URL:-postgres://${BROKER_DB_USER:-bbcc}:${BROKER_DB_PASSWORD:-bbcc}@db:5432/${BROKER_DB_NAME:-bbcc}}
         ports:
             - "127.0.0.1:42069:42069"
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
         healthcheck:
             interval: 2s
             timeout: 5s
@@ -23,3 +58,6 @@ services:
         depends_on:
             broker:
                 condition: service_healthy
+
+volumes:
+    postgres-data:

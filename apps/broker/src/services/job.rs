@@ -25,14 +25,19 @@ pub async fn submit(
 ) -> Result<Job, ServiceError> {
     validate_submission(&request)?;
 
-    // Validate module availability and enqueue under the same lock.
-    let mut inner = state.inner.write().await;
-    if let Some(hash) = &request.module_hash
-        && !inner.modules.contains_key(hash)
-    {
-        return Err(ServiceError::InvalidRequest(
-            "upload the referenced WASM module first",
-        ));
+    if let Some(hash) = &request.module_hash {
+        match state.module_exists(hash).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::InvalidRequest(
+                    "upload the referenced WASM module first",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, %hash, "failed to verify referenced WASM module");
+                return Err(ServiceError::Internal);
+            }
+        }
     }
 
     let job = Job {
@@ -55,6 +60,7 @@ pub async fn submit(
         attempts: 0,
     };
 
+    let mut inner = state.inner.write().await;
     let compatible_providers: Vec<_> = inner
         .providers
         .values()
@@ -75,6 +81,12 @@ pub async fn submit(
             ),
         })
         .collect();
+
+    if let Err(error) = state.storage.create_job(&job, &work).await {
+        tracing::error!(%error, job_id = %job.id, "failed to persist submitted job");
+        return Err(ServiceError::Internal);
+    }
+
     inner
         .scheduler
         .submit_work(work, estimates)
@@ -171,27 +183,57 @@ pub async fn submit_workflow(
             .collect();
     }
 
-    let schedule = inner
+    let jobs_by_id: HashMap<_, _> =
+        jobs_by_task.values().map(|job| (job.id, job)).collect();
+    let persisted_jobs: Vec<_> = workflow_tasks
+        .iter()
+        .map(|task| {
+            (
+                *jobs_by_id
+                    .get(&task.work.job_id)
+                    .expect("workflow task has a corresponding job"),
+                &task.work,
+            )
+        })
+        .collect();
+    let persisted_job_ids: Vec<_> = task_jobs.values().copied().collect();
+    if let Err(error) = state.storage.create_jobs(&persisted_jobs).await {
+        tracing::error!(%error, task_count = persisted_jobs.len(),
+            "failed to persist submitted workflow");
+        return Err(ServiceError::Internal);
+    }
+    drop(persisted_jobs);
+
+    let dependencies = request
+        .dependencies
+        .into_iter()
+        .map(|dependency| WorkflowDependency {
+            from: dependency.from,
+            to: dependency.to,
+            communication_cost: dependency.communication_cost,
+            result_mapping: dependency.result_mapping.map(|mapping| {
+                scheduler::ResultMapping {
+                    source: mapping.source,
+                    target: mapping.target,
+                }
+            }),
+        })
+        .collect();
+    let schedule = match inner
         .scheduler
-        .submit_workflow(
-            workflow_tasks,
-            request
-                .dependencies
-                .into_iter()
-                .map(|dependency| WorkflowDependency {
-                    from: dependency.from,
-                    to: dependency.to,
-                    communication_cost: dependency.communication_cost,
-                    result_mapping: dependency.result_mapping.map(|mapping| {
-                        scheduler::ResultMapping {
-                            source: mapping.source,
-                            target: mapping.target,
-                        }
-                    }),
-                })
-                .collect(),
-        )
-        .map_err(ServiceError::InvalidRequest)?;
+        .submit_workflow(workflow_tasks, dependencies)
+    {
+        Ok(schedule) => schedule,
+        Err(error) => {
+            if let Err(storage_error) =
+                state.storage.delete_jobs(&persisted_job_ids).await
+            {
+                tracing::error!(%storage_error,
+                    "failed to roll back rejected workflow persistence");
+            }
+            return Err(ServiceError::InvalidRequest(error));
+        }
+    };
 
     for job_id in task_jobs.values() {
         inner.jobs.insert(*job_id, JobStatus::Queued);

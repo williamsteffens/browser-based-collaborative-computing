@@ -63,6 +63,15 @@ impl SchedulerState {
         worker: Uuid,
         capabilities: &Capabilities,
     ) -> Option<WorkUnit> {
+        self.assign_excluding(worker, capabilities, &HashSet::new())
+    }
+
+    pub(super) fn assign_excluding(
+        &mut self,
+        worker: Uuid,
+        capabilities: &Capabilities,
+        blocked_jobs: &HashSet<Uuid>,
+    ) -> Option<WorkUnit> {
         if let Some(assignment) =
             self.in_flight.values().find(|item| item.worker == worker)
         {
@@ -71,7 +80,8 @@ impl SchedulerState {
         }
 
         let position = self.queue.iter().position(|work| {
-            capabilities.can_run(work)
+            !blocked_jobs.contains(&work.job_id)
+                && capabilities.can_run(work)
                 && self
                     .target_workers
                     .get(&work.job_id)
@@ -113,6 +123,19 @@ impl SchedulerState {
             },
         );
         Some(work)
+    }
+
+    pub(super) fn assignment(
+        &self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<WorkUnit> {
+        let assignment = self.in_flight.get(&work_id)?;
+        (assignment.worker == worker
+            && assignment.work.job_id == job_id
+            && assignment.expires_at > Instant::now())
+        .then(|| assignment.work.clone())
     }
 
     pub(super) fn heartbeat(&mut self, worker: Uuid) -> bool {
@@ -188,12 +211,25 @@ impl SchedulerState {
         }
     }
 
+    pub(super) fn will_exhaust(&self, work: &WorkUnit) -> bool {
+        work.attempts >= self.max_attempts
+    }
+
     pub(super) fn reap_expired(&mut self) -> ReapedWork {
+        self.reap_expired_excluding(&HashSet::new())
+    }
+
+    pub(super) fn reap_expired_excluding(
+        &mut self,
+        pending_work: &HashSet<Uuid>,
+    ) -> ReapedWork {
         let now = Instant::now();
         let mut expired: Vec<_> = self
             .in_flight
             .iter()
-            .filter(|(_, item)| item.expires_at <= now)
+            .filter(|(id, item)| {
+                item.expires_at <= now && !pending_work.contains(id)
+            })
             .map(|(id, item)| (*id, item.expires_at))
             .collect();
         expired.sort_by_key(|(_, expires_at)| std::cmp::Reverse(*expires_at));

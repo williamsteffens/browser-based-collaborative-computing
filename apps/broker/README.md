@@ -41,6 +41,27 @@ Both subcommands accept these optional flags:
 | `--port <PORT>`           | `42069`        | Port to listen on.     |
 | `--transport <TRANSPORT>` | `http-polling` | Transport to use.      |
 
+## PostgreSQL persistence
+
+Set `DATABASE_URL` to enable PostgreSQL storage. Without it, the broker keeps using in-memory state for local development and tests.
+The broker expects the Flyway schema to be applied before startup; it does not run schema migrations itself.
+
+The default Docker Compose stack starts PostgreSQL, applies migrations from `apps/broker/db/migration` with Flyway, and then starts the broker:
+
+```bash
+docker compose up --build
+```
+
+Compose persists database files in the `postgres-data` volume.
+Its development defaults are database/user/password `bbcc`; override `BROKER_DB_NAME`, `BROKER_DB_USER`, and `BROKER_DB_PASSWORD` together when changing them.
+These defaults are for development only.
+If running the broker outside Compose, apply migrations with Flyway and set a PostgreSQL connection URL.
+
+Jobs, queued/running tasks, execution results, and WASM modules are stored in PostgreSQL.
+Queued work survives restarts; assignments interrupted by a broker restart are requeued and may execute again.
+Provider registrations and heartbeats remain in memory.
+The scheduler is currently process-local, so run one broker instance per database.
+
 For example, enable detailed logs and use a custom port:
 
 ```bash
@@ -138,7 +159,8 @@ when they heartbeat and re-register if the broker has restarted.
 `id`, which changes on every assignment. Results from an expired assignment
 receive HTTP 409 and cannot overwrite a newer result. Providers retry network
 failures during polling and result submission. Recovery provides at-least-once
-execution; modules should tolerate being run again. Broker state remains in memory.
+execution; modules should tolerate being run again.
+Without `DATABASE_URL`, broker state remains in memory.
 
 ## Upload and call a WASM module in one request
 
