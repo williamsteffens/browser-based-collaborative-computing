@@ -23,9 +23,3 @@ services:
         depends_on:
             broker:
                 condition: service_healthy
-
-networks:
-    default:
-        ipam:
-            config:
-                - subnet: ${BBCC_COMPOSE_SUBNET:-10.250.0.0/24}

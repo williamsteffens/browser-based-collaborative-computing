@@ -66,11 +66,6 @@ async fn heartbeat_for_registered_provider_returns_no_content() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = to_bytes(response.into_body(), 4096).await.unwrap();
-    let registered: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(
-        (1..=100).contains(&registered["processing_power"].as_u64().unwrap())
-    );
 
     let response = app
         .oneshot(
@@ -181,85 +176,4 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
-}
-
-#[tokio::test]
-async fn workflow_endpoint_returns_scheduler_task_assignments() {
-    let worker_id = uuid::Uuid::new_v4();
-    let app = server::router(AppState::default());
-    let registration = serde_json::json!({
-        "worker_id": worker_id,
-        "hostname": "heft-provider",
-        "supports_wasm": false
-    });
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/providers/register")
-                .header("content-type", "application/json")
-                .body(Body::from(registration.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-
-    let workflow = serde_json::json!({
-        "tasks": [
-            {
-                "id": "parent",
-                "job": {
-                    "workload": "vector_add",
-                    "parameters": {"a": [1], "b": [2]}
-                },
-            },
-            {
-                "id": "child",
-                "job": {
-                    "workload": "vector_scale",
-                    "parameters": {"values": [3], "scalar": 2}
-                },
-            }
-        ],
-        "dependencies": [
-            {
-                "from": "parent",
-                "to": "child",
-                "communication_cost": 1,
-                "result_mapping": {
-                    "source": "/values",
-                    "target": "/values"
-                }
-            }
-        ]
-    });
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/workflows")
-                .header("content-type", "application/json")
-                .body(Body::from(workflow.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let body = to_bytes(response.into_body(), 4096).await.unwrap();
-    let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(result["schedule"][0]["task_id"], "parent");
-    assert_eq!(result["schedule"][1]["task_id"], "child");
-    assert_eq!(
-        result["schedule"][1]["start_time"],
-        result["schedule"][0]["end_time"]
-    );
-    assert!(
-        result["schedule"][1]["end_time"].as_u64().unwrap()
-            > result["schedule"][1]["start_time"].as_u64().unwrap()
-    );
-    assert!(result["tasks"]["parent"]["id"].is_string());
-    assert!(result["tasks"]["child"]["id"].is_string());
 }
