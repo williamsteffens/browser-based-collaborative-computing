@@ -97,7 +97,10 @@ pub async fn reap_expired(state: &AppState) {
 
     let now = providers::now();
     for provider in inner.providers.values_mut() {
-        if now.saturating_sub(provider.last_heartbeat) > 20 {
+        if now.saturating_sub(provider.last_heartbeat) > 20
+            && !matches!(provider.status, WorkerStatus::Offline)
+        {
+            tracing::warn!(worker_id = %provider.worker_id, "provider timed out");
             provider.status = WorkerStatus::Offline;
         }
     }

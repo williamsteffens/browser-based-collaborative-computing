@@ -78,8 +78,17 @@ async fn provider_completes_a_job_over_websocket() {
         Some(JobStatus::Completed(_))
     ));
 
-    // Errors keep their status code.
+    // A connection cannot switch to another worker id.
     let error = broker.heartbeat(Uuid::new_v4()).await.unwrap_err();
+    assert!(error.to_string().contains("403"), "{error}");
+
+    // Errors keep their status code.
+    let other = transport::connect(
+        TransportKind::WebSocket,
+        &format!("http://{address}"),
+    )
+    .unwrap();
+    let error = other.heartbeat(Uuid::new_v4()).await.unwrap_err();
     assert!(error.is_not_found(), "{error}");
 
     // Closing the socket marks the provider Offline.

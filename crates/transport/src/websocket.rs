@@ -69,20 +69,21 @@ impl WebSocketTransport {
     ) -> Result<BrokerMessage, TransportError> {
         let mut guard = self.socket.lock().await;
 
-        // Connect if needed.
-        if guard.is_none() {
-            let connecting = tokio_tungstenite::connect_async(&self.url);
-            let (socket, _) = tokio::time::timeout(TIMEOUT, connecting)
-                .await
-                .map_err(|_| timed_out("connecting to the broker"))?
-                .map_err(connection_error)?;
-            *guard = Some(socket);
-        }
-        let socket = guard.as_mut().unwrap();
+        let mut socket = match guard.take() {
+            Some(socket) => socket,
+            None => {
+                let connecting = tokio_tungstenite::connect_async(&self.url);
+                tokio::time::timeout(TIMEOUT, connecting)
+                    .await
+                    .map_err(|_| timed_out("connecting to the broker"))?
+                    .map_err(connection_error)?
+                    .0
+            }
+        };
 
-        let result = exchange(socket, message).await;
-        if matches!(result, Err(TransportError::Connection(_))) {
-            *guard = None;
+        let result = exchange(&mut socket, message).await;
+        if !matches!(result, Err(TransportError::Connection(_))) {
+            *guard = Some(socket);
         }
         result
     }

@@ -32,7 +32,15 @@ async fn upgrade(
 /// Talks to one provider for as long as it stays connected.
 async fn serve(mut socket: WebSocket, state: AppState) {
     let mut worker_id = None;
-    while let Some(Ok(message)) = socket.recv().await {
+    loop {
+        let message = match socket.recv().await {
+            Some(Ok(message)) => message,
+            Some(Err(error)) => {
+                tracing::warn!(?worker_id, %error, "provider connection lost");
+                break;
+            }
+            None => break,
+        };
         let text = match message {
             Message::Text(text) => text,
             Message::Close(_) => break,
@@ -42,11 +50,22 @@ async fn serve(mut socket: WebSocket, state: AppState) {
         let reply = match serde_json::from_str::<ProviderMessage>(&text) {
             Ok(request) => {
                 let sender = sender_of(&request);
-                let reply = dispatch(&state, request).await;
-                if !matches!(reply, BrokerMessage::Error { .. }) {
-                    worker_id = Some(sender);
+                match worker_id {
+                    // The connection belongs to one worker
+                    Some(owner) if owner != sender => BrokerMessage::Error {
+                        status: 403,
+                        message: format!(
+                            "this connection belongs to worker {owner}"
+                        ),
+                    },
+                    _ => {
+                        let reply = dispatch(&state, request).await;
+                        if !matches!(reply, BrokerMessage::Error { .. }) {
+                            worker_id = Some(sender);
+                        }
+                        reply
+                    }
                 }
-                reply
             }
             Err(error) => BrokerMessage::Error {
                 status: 400,
