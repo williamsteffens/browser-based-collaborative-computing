@@ -29,6 +29,37 @@ The provider can be ran natively using the Rust implementation (mainly used for 
 cargo run -p provider
 ```
 
+WASI preview 1 modules are also supported. The primary way data is input and outputted is using stdin and stdout. The following example shows how to compile a WASI module and how to upload and run it.
+
+```cpp
+#include <cctype>
+#include <cstdio>
+
+extern "C" __attribute__((export_name("upper"))) int upper() {
+    int count = 0;
+    for (int c; (c = std::getchar()) != EOF; ++count) {
+        std::putchar(std::toupper(c));
+    }
+    std::fflush(stdout);
+    return count;
+}
+```
+
+```bash
+"$WASI_SDK/bin/clang++" --target=wasm32-wasip1 -mexec-model=reactor -O2 \
+    upper.cpp -o upper.wasm
+curl --data-binary @upper.wasm http://127.0.0.1:42069/modules
+echo hello > input.txt
+curl --data-binary @input.txt http://127.0.0.1:42069/blobs
+curl -H 'Content-Type: application/json' \
+    -d '{"module_hash":"HASH",
+         "rpc":{"function":"upper","arguments":[]},
+         "input_blob":"INPUT_ID"}' \
+    http://127.0.0.1:42069/jobs
+curl http://127.0.0.1:42069/jobs/JOB_ID
+curl -o output.txt http://127.0.0.1:42069/blobs/OUTPUT_ID
+```
+
 ### Browser provider
 
 Build the provider before starting the broker:
@@ -56,9 +87,10 @@ reclaim assignments when a tab disappears. Browser background throttling
 can also delay execution and polling.
 
 Uploaded modules must be standalone WebAssembly (for Rust, use
-`wasm32-unknown-unknown`) with no host imports. Calls use `rpc.function`
+`wasm32-unknown-unknown`) or WASI preview 1 modules, which use stdin and
+stdout as on the native provider. Calls use `rpc.function`
 and numeric `rpc.arguments`; supported values are i32/f32/f64, with a
-single finite numeric result or no result (`null`). WASI, i64, GPU execution,
+single finite numeric result or no result (`null`). i64, GPU execution,
 and built-in workloads are not supported by this provider. Each call gets
 a fresh instance. Compiled modules are cached (up to 16), and a worker is
 terminated after a 30-second execution timeout.

@@ -144,6 +144,7 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
                 result: serde_json::json!({
                     "error": format!("work lease expired after {} attempts", work.attempts)
                 }),
+                output_blob: None,
             });
             inner.jobs.insert(work.job_id, status);
         }
@@ -182,6 +183,7 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
             result: serde_json::json!({
                 "error": format!("work lease expired after {} attempts", work.attempts)
             }),
+            output_blob: None,
         });
         if let Err(error) = state
             .storage
@@ -233,6 +235,7 @@ mod tests {
             workload: None,
             rpc: None,
             parameters: None,
+            input_blob: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
@@ -247,6 +250,7 @@ mod tests {
                 job_id: work.job_id,
                 success: false,
                 result: serde_json::json!({"error": "test failure"}),
+                output_blob: None,
             },
         }
     }

@@ -35,6 +35,20 @@ pub async fn submit(
             }
         }
     }
+    if let Some(id) = request.input_blob {
+        match state.blob_exists(id).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::InvalidRequest(
+                    "upload the referenced input blob first",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, %id, "failed to verify referenced input blob");
+                return Err(ServiceError::Internal);
+            }
+        }
+    }
 
     let job = Job {
         id: Uuid::new_v4(),
@@ -42,6 +56,7 @@ pub async fn submit(
         workload: request.workload,
         rpc: request.rpc,
         parameters: request.parameters,
+        input_blob: request.input_blob,
     };
 
     let work = WorkUnit {
@@ -51,6 +66,7 @@ pub async fn submit(
         workload: job.workload,
         rpc: job.rpc.clone(),
         parameters: job.parameters.clone(),
+        input_blob: job.input_blob,
         assigned_worker: None,
         lease_expires_at: None,
         attempts: 0,

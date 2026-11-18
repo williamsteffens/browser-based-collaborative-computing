@@ -261,6 +261,7 @@ mod tests {
             workload: None,
             rpc: None,
             parameters: None,
+            input_blob: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,

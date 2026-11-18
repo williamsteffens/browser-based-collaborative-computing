@@ -90,6 +90,8 @@ cargo run -p broker -- start --help
 | GET    | `/jobs/{id}`                | Returns a job's status and its result when available; returns HTTP 404 for an unknown job.                                                       |
 | POST   | `/modules`                  | Uploads raw WASM bytes and returns their SHA-256 hash and size.                                                                                  |
 | GET    | `/modules/{hash}`           | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash.                                                           |
+| POST   | `/blobs`                    | Uploads raw data bytes and returns their generated ID and size.                                                                                  |
+| GET    | `/blobs/{id}`               | Downloads a stored blob as `application/octet-stream`; returns HTTP 404 for an unknown ID.                                                       |
 | POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities.                                                                                   |
 | POST   | `/providers/{id}/heartbeat` | Marks the provider online, updates its heartbeat, and renews its active work lease; returns HTTP 404 for an unknown provider.                    |
 | GET    | `/providers/{id}/work`      | Assigns the oldest queued work unit compatible with the provider, or returns `null` if no work can be assigned.                                  |
@@ -165,3 +167,19 @@ be running to execute the call. The client website uses this combined request
 for WASM submissions. Separate `/modules` uploads remain available for reuse.
 This endpoint uses the existing numeric RPC ABI; string/JSON memory arguments
 and an `input` form field are not supported.
+
+## Upload and download data blobs
+
+`POST /blobs` stores the raw request body in memory (for now) and returns its generated
+`id` and `size`. Blobs are limited to 16 MiB.
+
+```bash
+curl --fail-with-body http://localhost:42069/blobs \
+  --data-binary @example-jobs/ray-tracing/scene.bin
+```
+
+Download the original bytes with `GET /blobs/{id}`:
+
+```bash
+curl --fail -o scene.bin http://localhost:42069/blobs/<id>
+```
