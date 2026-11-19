@@ -1,5 +1,6 @@
 // $WASI_SDK/bin/clang++ --target=wasm32 -O3 -nostdlib -fno-exceptions -fno-rtti -Wl,--no-entry -o apps/client/examples/bytecode/raytracer.wasm apps/client/examples/bytecode/raytracer.cpp
-#include "../bbcc.h"
+#include <stdint.h>
+#include <cstdio>
 
 namespace {
 
@@ -139,10 +140,11 @@ bool valid(const Scene &scene) {
 
 }  // namespace
 
-BBCC_EXPORT("run") int run() {
-    uint32_t length = bbcc_input_len();
+extern "C" __attribute__((export_name("run"))) 
+int run() 
+{
+    size_t length = std::fread(&payload, 1, sizeof(Payload), stdin);
     if (length < sizeof(Scene) || length > sizeof(Payload)) return 1;
-    bbcc_input_read(&payload, length);
 
     const Scene &scene = payload.scene;
     if (scene.sphere_count > kMaxSpheres ||
@@ -178,7 +180,9 @@ BBCC_EXPORT("run") int run() {
             pixel[1] = to_byte(sum.y * weight);
             pixel[2] = to_byte(sum.z * weight);
         }
-        bbcc_output_write(row, scene.tile_width * 3);
+        std::fwrite(row, 1, scene.tile_width * 3, stdout);
     }
+    std::fflush(stdout);
+
     return 0;
 }

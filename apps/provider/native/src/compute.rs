@@ -3,15 +3,17 @@ use protocol::WorkUnit;
 use runtime::ComputeRuntime;
 use serde_json::Value;
 use transport::ProviderTransport;
+use uuid::Uuid;
 
 use crate::wasm_engine::WasmEngine;
 
+/// Execute work and return its result and the ID of any output blob.
 pub async fn execute(
     runtime: &dyn ComputeRuntime,
     broker: &dyn ProviderTransport,
     wasm_engine: &mut WasmEngine,
     work: &WorkUnit,
-) -> anyhow::Result<Value> {
+) -> anyhow::Result<(Value, Option<Uuid>)> {
     match (
         work.workload,
         work.parameters.as_ref(),
@@ -23,13 +25,25 @@ pub async fn execute(
                 let bytes = broker.fetch_module(hash).await?;
                 wasm_engine.compile_and_cache(hash, &bytes)?;
             }
+            let stdin = match work.input_blob {
+                Some(id) => broker.fetch_blob(id).await?,
+                None => Vec::new(),
+            };
 
-            wasm_engine.call(hash, rpc)
+            let (result, stdout) = wasm_engine.call(hash, rpc, stdin)?;
+
+            let output_blob = if stdout.is_empty() {
+                None
+            } else {
+                Some(broker.upload_blob(stdout).await?)
+            };
+            Ok((result, output_blob))
         }
 
         (Some(workload), Some(parameters), None, None) => runtime
             .execute(workload, parameters.clone())
             .await
+            .map(|result| (result, None))
             .context("builtin execution failed"),
 
         _ => bail!("expected workload, or module_hash and rpc"),
@@ -65,6 +79,7 @@ mod tests {
             module_hash: None,
             rpc: None,
             parameters: Some(parameters),
+            input_blob: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
@@ -79,7 +94,7 @@ mod tests {
             execute(runtime.as_ref(), broker().as_ref(), &mut wasm(), &work)
                 .await
                 .unwrap(),
-            json!({"values": [5.0, 0.0, 1.75]})
+            (json!({"values": [5.0, 0.0, 1.75]}), None)
         );
     }
 
@@ -117,7 +132,7 @@ mod tests {
             execute(runtime.as_ref(), broker().as_ref(), &mut engine, &work)
                 .await
                 .unwrap(),
-            json!(5)
+            (json!(5), None)
         );
     }
 

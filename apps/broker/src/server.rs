@@ -91,7 +91,11 @@ pub async fn run(
             tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
             interval.tick().await;
-            crate::services::work::reap_expired(&reaper_state).await;
+            if let Err(error) =
+                crate::services::work::reap_expired(&reaper_state).await
+            {
+                tracing::error!(?error, "failed to reap expired work");
+            }
         }
     });
 

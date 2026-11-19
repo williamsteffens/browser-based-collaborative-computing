@@ -204,4 +204,15 @@ impl ProviderTransport for WebSocketTransport {
     ) -> Result<Vec<u8>, TransportError> {
         self.http.fetch_module(hash).await
     }
+
+    async fn fetch_blob(&self, id: Uuid) -> Result<Vec<u8>, TransportError> {
+        self.http.fetch_blob(id).await
+    }
+
+    async fn upload_blob(
+        &self,
+        bytes: Vec<u8>,
+    ) -> Result<Uuid, TransportError> {
+        self.http.upload_blob(bytes).await
+    }
 }

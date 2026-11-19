@@ -1,5 +1,7 @@
-//! Executes the same import-free numeric WASM RPC calls as the web provider.
+//! Executes numeric WASM RPC calls. WASI modules can also read the job's
+//! input from stdin and write its output to stdout.
 
+use crate::wasi;
 use anyhow::{Context, Result, bail, ensure};
 use protocol::RpcCall;
 use serde_json::Value;
@@ -10,8 +12,8 @@ use std::{
     time::Duration,
 };
 use wasmtime::{
-    Config, Engine, Instance, Module, Store, StoreLimits, StoreLimitsBuilder,
-    Trap, Val, ValType,
+    Config, Engine, Instance, Module, Store, StoreLimitsBuilder, Trap, Val,
+    ValType,
 };
 
 const MAX_MODULES: usize = 16;
@@ -54,8 +56,10 @@ impl WasmEngine {
             .map_err(anyhow::Error::from)
             .context("invalid WASM module")?;
         ensure!(
-            module.imports().next().is_none(),
-            "WASM RPC modules must not require imports"
+            module.imports().all(|import| {
+                import.module() == wasi::MODULE && import.ty().func().is_some()
+            }),
+            "WASM modules may only import WASI functions"
         );
         // Compile before eviction so an invalid module cannot displace a valid one.
         if self.modules.len() >= MAX_MODULES
@@ -68,7 +72,13 @@ impl WasmEngine {
         Ok(())
     }
 
-    pub fn call(&mut self, hash: &str, rpc: &RpcCall) -> Result<Value> {
+    /// Run the call with `stdin` as input and return its result and stdout.
+    pub fn call(
+        &mut self,
+        hash: &str,
+        rpc: &RpcCall,
+        stdin: Vec<u8>,
+    ) -> Result<(Value, Vec<u8>)> {
         let module = self
             .modules
             .get(hash)
@@ -77,13 +87,14 @@ impl WasmEngine {
             .memory_size(MAX_MEMORY_BYTES)
             .table_elements(MAX_TABLE_ELEMENTS)
             .build();
-        let mut store = Store::new(&self.engine, limits);
-        store.limiter(|limits| limits);
+        let mut store =
+            Store::new(&self.engine, wasi::Host::new(limits, stdin));
+        store.limiter(|host| &mut host.limits);
         store.set_epoch_deadline(1);
 
         let timeout = self.timeout;
         let engine = &self.engine;
-        thread::scope(|scope| {
+        let value = thread::scope(|scope| {
             let (finished, watchdog) = mpsc::channel::<()>();
             scope.spawn(move || {
                 if let Err(RecvTimeoutError::Timeout) =
@@ -105,16 +116,21 @@ impl WasmEngine {
                     error
                 }
             })
-        })
+        })?;
+        Ok((value, store.into_data().stdout))
     }
 }
 
 fn invoke(
-    store: &mut Store<StoreLimits>,
+    store: &mut Store<wasi::Host>,
     module: &Module,
     rpc: &RpcCall,
 ) -> Result<Value> {
-    let instance = Instance::new(&mut *store, module, &[])?;
+    let imports = wasi::imports(store, module)?;
+    let instance = Instance::new(&mut *store, module, &imports)?;
+    if let Some(initialize) = instance.get_func(&mut *store, "_initialize") {
+        initialize.call(&mut *store, &[], &mut [])?;
+    }
     let function =
         instance
             .get_func(&mut *store, &rpc.function)
@@ -160,7 +176,17 @@ fn invoke(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut output = vec![Val::I32(0); results.len()];
-    function.call(&mut *store, &arguments, &mut output)?;
+    match function.call(&mut *store, &arguments, &mut output) {
+        Err(error)
+            if matches!(
+                error.downcast_ref::<wasi::Exit>(),
+                Some(wasi::Exit(0))
+            ) =>
+        {
+            return Ok(Value::Null);
+        }
+        result => result?,
+    }
     let value = match output.first() {
         None => return Ok(Value::Null),
         Some(Val::I32(value)) => return Ok(Value::from(*value)),
@@ -195,6 +221,13 @@ mod tests {
         }
     }
 
+    /// Call "module" without stdin and return only the RPC result.
+    fn call_rpc(engine: &mut WasmEngine, call: &RpcCall) -> Result<Value> {
+        engine
+            .call("module", call, Vec::new())
+            .map(|(value, _)| value)
+    }
+
     #[test]
     fn executes_numeric_exports_and_void() {
         let mut engine = engine(
@@ -205,25 +238,24 @@ mod tests {
             (func (export "void")))"#,
         );
         assert_eq!(
-            engine.call("module", &rpc("add", json!([2, 3]))).unwrap(),
+            call_rpc(&mut engine, &rpc("add", json!([2, 3]))).unwrap(),
             json!(5)
         );
         assert_eq!(
-            engine
-                .call("module", &rpc("add", json!([4294967295.9, 2])))
+            call_rpc(&mut engine, &rpc("add", json!([4294967295.9, 2])))
                 .unwrap(),
             json!(1)
         );
         assert_eq!(
-            engine.call("module", &rpc("float", json!([1.25]))).unwrap(),
+            call_rpc(&mut engine, &rpc("float", json!([1.25]))).unwrap(),
             json!(1.25)
         );
         assert_eq!(
-            engine.call("module", &rpc("double", json!([2.5]))).unwrap(),
+            call_rpc(&mut engine, &rpc("double", json!([2.5]))).unwrap(),
             json!(2.5)
         );
         assert_eq!(
-            engine.call("module", &rpc("void", json!([]))).unwrap(),
+            call_rpc(&mut engine, &rpc("void", json!([]))).unwrap(),
             Value::Null
         );
     }
@@ -237,7 +269,7 @@ mod tests {
         );
         for _ in 0..2 {
             assert_eq!(
-                engine.call("module", &rpc("next", json!([]))).unwrap(),
+                call_rpc(&mut engine, &rpc("next", json!([]))).unwrap(),
                 json!(1)
             );
         }
@@ -261,9 +293,13 @@ mod tests {
             rpc("nan", json!([])),
             rpc("trap", json!([])),
         ] {
-            assert!(engine.call("module", &call).is_err(), "{}", call.function);
+            assert!(call_rpc(&mut engine, &call).is_err(), "{}", call.function);
         }
-        assert!(engine.call("unknown", &rpc("arg", json!([1]))).is_err());
+        assert!(
+            engine
+                .call("unknown", &rpc("arg", json!([1])), Vec::new())
+                .is_err()
+        );
     }
 
     #[test]
@@ -274,7 +310,7 @@ mod tests {
         ] {
             let mut engine = engine(source);
             let error =
-                engine.call("module", &rpc("run", json!([]))).unwrap_err();
+                call_rpc(&mut engine, &rpc("run", json!([]))).unwrap_err();
             assert!(error.to_string().contains("time limit"), "{error:#}");
         }
     }
@@ -283,14 +319,56 @@ mod tests {
     fn enforces_memory_limits() {
         let mut engine =
             engine(r#"(module (memory 4097) (func (export "run")))"#);
-        assert!(engine.call("module", &rpc("run", json!([]))).is_err());
+        assert!(call_rpc(&mut engine, &rpc("run", json!([]))).is_err());
         let mut engine = self::engine(
             r#"(module (memory 1)
             (func (export "grow") (result i32) i32.const 4096 memory.grow))"#,
         );
         assert_eq!(
-            engine.call("module", &rpc("grow", json!([]))).unwrap(),
+            call_rpc(&mut engine, &rpc("grow", json!([]))).unwrap(),
             json!(-1)
+        );
+    }
+
+    #[test]
+    fn reads_stdin_and_writes_stdout_through_wasi() {
+        let mut engine = engine(
+            r#"(module
+            (import "wasi_snapshot_preview1" "fd_read" (func $read (param i32 i32 i32 i32) (result i32)))
+            (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+            (import "wasi_snapshot_preview1" "random_get" (func $random (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            ;; An iovec at 0 for a 64-byte buffer at 16; byte counts go to 8.
+            (data (i32.const 0) "\10\00\00\00\40")
+            (func (export "echo") (result i32)
+                (drop (call $read (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 8)))
+                (i32.store (i32.const 4) (i32.load (i32.const 8)))
+                (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8)))
+                (i32.load (i32.const 8)))
+            (func (export "exit") (param i32) (call $exit (local.get 0)))
+            (func (export "random") (result i32) (call $random (i32.const 0) (i32.const 0))))"#,
+        );
+        assert_eq!(
+            engine
+                .call("module", &rpc("echo", json!([])), b"hello".to_vec())
+                .unwrap(),
+            (json!(5), b"hello".to_vec())
+        );
+        assert_eq!(
+            call_rpc(&mut engine, &rpc("exit", json!([0]))).unwrap(),
+            Value::Null
+        );
+        let error =
+            call_rpc(&mut engine, &rpc("exit", json!([1]))).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("exited with code 1"),
+            "{error:#}"
+        );
+        // Unsupported WASI functions return ENOSYS.
+        assert_eq!(
+            call_rpc(&mut engine, &rpc("random", json!([]))).unwrap(),
+            json!(52)
         );
     }
 

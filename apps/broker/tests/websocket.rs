@@ -52,6 +52,7 @@ async fn provider_completes_a_job_over_websocket() {
             workload: Some(Workload::VectorAdd),
             rpc: None,
             parameters: Some(serde_json::json!({"a": [1], "b": [2]})),
+            input_blob: None,
         },
     )
     .await
@@ -69,6 +70,7 @@ async fn provider_completes_a_job_over_websocket() {
                 job_id: work.job_id,
                 success: true,
                 result: serde_json::json!({"values": [3.0]}),
+                output_blob: None,
             },
         })
         .await
