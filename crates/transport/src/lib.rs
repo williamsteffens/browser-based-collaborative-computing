@@ -6,6 +6,7 @@
 pub mod connection;
 pub mod error;
 pub mod http_polling;
+pub mod websocket;
 
 pub use connection::{
     ProviderTransport, TransportInfo, TransportKind, connect,

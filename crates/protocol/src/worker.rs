@@ -40,7 +40,7 @@ impl Capabilities {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkerRegistration {
     pub worker_id: Uuid,
     pub hostname: String,

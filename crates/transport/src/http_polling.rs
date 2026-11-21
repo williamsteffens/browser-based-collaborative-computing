@@ -66,11 +66,12 @@ impl HttpPolling {
             .map(|b| b.to_vec())
             .map_err(protocol_error)
     }
-}
 
-#[async_trait]
-impl ProviderTransport for HttpPolling {
-    async fn verify_broker(&self) -> Result<(), TransportError> {
+    /// Checks GET /transports for this transport.
+    pub(crate) async fn verify_supports(
+        &self,
+        kind: TransportKind,
+    ) -> Result<(), TransportError> {
         let response = self
             .client
             .get(self.endpoint("transports")?)
@@ -82,14 +83,20 @@ impl ProviderTransport for HttpPolling {
 
         let info: TransportInfo =
             response.json().await.map_err(protocol_error)?;
-        if !info.supported.contains(&TransportKind::HttpPolling) {
-            return Err(TransportError::Unsupported(
-                "broker does not support the selected transport: http-polling"
-                    .into(),
-            ));
+        if !info.supported.contains(&kind) {
+            return Err(TransportError::Unsupported(format!(
+                "broker does not support the selected transport: {kind}"
+            )));
         }
 
         Ok(())
+    }
+}
+
+#[async_trait]
+impl ProviderTransport for HttpPolling {
+    async fn verify_broker(&self) -> Result<(), TransportError> {
+        self.verify_supports(TransportKind::HttpPolling).await
     }
 
     async fn register(
