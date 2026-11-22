@@ -5,7 +5,9 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, field_validator, model_validator,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -165,6 +167,43 @@ class Experiment(Settings):
     measurement: Measurement = Field(default_factory=Measurement)
     monitoring: Monitoring = Field(default_factory=Monitoring)
     output: Output = Field(default_factory=Output)
+
+    @field_validator("tasks", mode="before")
+    @classmethod
+    def expand_tasks(cls, tasks):
+        if not isinstance(tasks, list):
+            return tasks
+        expanded = []
+        for task in tasks:
+            if not isinstance(task, dict) or not isinstance(
+                task.get("name"), list,
+            ):
+                expanded.append(task)
+                continue
+            names = task["name"]
+            args = task.get("args")
+            if (not names or not isinstance(args, list)
+                    or len(args) != len(names)
+                    or any(not isinstance(row, list) for row in args)):
+                raise ValueError(
+                    "task name and args must be nonempty arrays of equal "
+                    "length, with one argument array per name"
+                )
+            expected = task.get("expected_stdout")
+            if isinstance(expected, list) and len(expected) != len(names):
+                raise ValueError(
+                    "task expected_stdout and name arrays must have "
+                    "equal length"
+                )
+            for index, name in enumerate(names):
+                expanded.append({
+                    **task, "name": name, "args": args[index],
+                    "expected_stdout": (
+                        expected[index] if isinstance(expected, list)
+                        else expected
+                    ),
+                })
+        return expanded
 
     @model_validator(mode="after")
     def matrix(self):

@@ -34,25 +34,14 @@ providers:
   # broker_url: http://YOUR_RUNNER_HOST:42069
 
 tasks:
-  - name: primes-1k
+  - name: [primes-1k, primes-10k, primes-100k, primes-1m]
     module: example-jobs/primes/c++/primes.wasm
-    args: ["1000"]
-    expected_stdout: example-jobs/primes/c++/expected/1000.txt
-
-  - name: primes-10k
-    module: example-jobs/primes/c++/primes.wasm
-    args: ["10000"]
-    expected_stdout: example-jobs/primes/c++/expected/10000.txt
-
-  - name: primes-100k
-    module: example-jobs/primes/c++/primes.wasm
-    args: ["100000"]
-    expected_stdout: example-jobs/primes/c++/expected/100000.txt
-
-  - name: primes-1m
-    module: example-jobs/primes/c++/primes.wasm
-    args: ["1000000"]
-    expected_stdout: example-jobs/primes/c++/expected/1000000.txt
+    args: [["1000"], ["10000"], ["100000"], ["1000000"]]
+    expected_stdout:
+      - example-jobs/primes/c++/expected/1000.txt
+      - example-jobs/primes/c++/expected/10000.txt
+      - example-jobs/primes/c++/expected/100000.txt
+      - example-jobs/primes/c++/expected/1000000.txt
 
 measurement:
   include_uploads: false

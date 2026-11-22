@@ -44,6 +44,62 @@ class ConfigTests(unittest.TestCase):
     def test_checked_in_config(self):
         config = load_config(ROOT / "benchmarks/configs/prime_compute.yml")
         self.assertEqual(config.experiment.jobs_per_run, 128)
+        self.assertEqual([task.name for task in config.tasks], [
+            "primes-1k", "primes-10k", "primes-100k", "primes-1m",
+        ])
+        for task, limit in zip(
+            config.tasks, ["1000", "10000", "100000", "1000000"],
+        ):
+            self.assertEqual(task.args, [limit])
+            self.assertEqual(
+                task.expected_stdout,
+                f"example-jobs/primes/c++/expected/{limit}.txt",
+            )
+
+    def test_grouped_and_single_tasks(self):
+        data = configuration()
+        original = dict(data["tasks"][0])
+        data["tasks"].append({
+            **original, "name": ["empty", "multiple"],
+            "args": [[], ["1000", "extra"]],
+        })
+        config = Experiment.model_validate(data)
+        self.assertEqual([task.name for task in config.tasks], [
+            "test", "empty", "multiple",
+        ])
+        self.assertEqual([task.args for task in config.tasks], [
+            ["1000"], [], ["1000", "extra"],
+        ])
+        self.assertTrue(all(
+            task.expected_stdout == original["expected_stdout"]
+            for task in config.tasks
+        ))
+        self.assertEqual(data["tasks"][1]["name"], ["empty", "multiple"])
+        self.assertEqual(
+            Experiment.model_validate(config.model_dump()), config,
+        )
+
+    def test_invalid_grouped_tasks(self):
+        for overrides in (
+            {"name": [], "args": []},
+            {"args": [["1000"]]},
+            {"args": ["1000", "10000"]},
+            {"args": None},
+            {"args": [[1000], [10000]]},
+            {"expected_stdout": []},
+            {"expected_stdout": ["missing.txt", "missing.txt"]},
+            {"name": ["duplicate", "duplicate"]},
+            {"name": ["invalid name", "valid"]},
+        ):
+            data = configuration()
+            data["tasks"][0].update(
+                name=["first", "second"], args=[["1000"], ["10000"]],
+            )
+            data["tasks"][0].update(overrides)
+            with self.subTest(overrides=overrides), self.assertRaises(
+                ValidationError,
+            ):
+                Experiment.model_validate(data)
 
     def test_submission_leaves_wasi_inference_to_broker(self):
         task = load_config(

@@ -66,6 +66,27 @@ python -m benchmarks.harness \
 Paths inside YAML resolve from the repository root. Unknown keys, unavailable
 input files, unsupported transports, and incompatible tasks fail validation.
 
+A task can share its module across several named argument sets:
+
+```yaml
+tasks:
+    - name: [primes-1k, primes-10k, primes-100k, primes-1m]
+      module: example-jobs/primes/c++/primes.wasm
+      args: [["1000"], ["10000"], ["100000"], ["1000000"]]
+      expected_stdout:
+        - example-jobs/primes/c++/expected/1000.txt
+        - example-jobs/primes/c++/expected/10000.txt
+        - example-jobs/primes/c++/expected/100000.txt
+        - example-jobs/primes/c++/expected/1000000.txt
+```
+
+Names and argument arrays pair by position and must have the same nonzero
+length. Each inner argument array contains all arguments for that task.
+`expected_stdout` can be an array of the same length, paired by position,
+or a single file shared by every task. Other fields are shared. Grouped
+entries can be mixed with existing entries using a single name and a flat
+argument array. Expanded task names must still be unique.
+
 Run controls live under `experiment`:
 
 ```yaml
