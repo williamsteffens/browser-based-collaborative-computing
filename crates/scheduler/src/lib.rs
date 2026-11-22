@@ -271,12 +271,11 @@ mod tests {
             id: Uuid::new_v4(),
             job_id: Uuid::new_v4(),
             execution: match module_hash {
-                Some(hash) => protocol::Execution::NumericRpc {
+                Some(hash) => protocol::Execution::WasiCommand {
                     module_hash: hash.into(),
-                    rpc: protocol::RpcCall {
-                        function: "run".into(),
-                        arguments: vec![],
-                    },
+                    wasi_version: protocol::WasiVersion::Preview1,
+                    args: vec![],
+                    stdin: None,
                 },
                 None => protocol::Execution::Builtin {
                     workload: protocol::Workload::VectorAdd,
@@ -291,12 +290,16 @@ mod tests {
     }
 
     fn capabilities(
-        supports_wasm: bool,
+        supports_wasi: bool,
         supports_builtins: bool,
     ) -> Capabilities {
         Capabilities {
-            supports_wasm,
             supports_builtins,
+            wasi_versions: if supports_wasi {
+                vec![protocol::WasiVersion::Preview1]
+            } else {
+                vec![]
+            },
             ..Capabilities::default()
         }
     }

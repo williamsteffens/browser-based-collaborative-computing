@@ -97,19 +97,18 @@ There are no application-specific JavaScript bindings to generate for Wasmtime.
 
 ## Relationship to the provider
 
-The current provider's numeric RPC path cannot run this command yet. It needs
-a WASI execution path that:
+Both providers support this command as a WASI Preview 2 component.
+From the repository root, after building the component and starting a provider:
 
-1. Instantiates the command with the required WASI services.
-2. Supplies the broker's arguments and input bytes to arguments and stdin.
-3. Invokes the standard command entry point and captures stdout and stderr.
-4. Reports exit status and stores the output bytes as the job result.
+```bash
+python scripts/submit_wasi.py \
+    --module example-jobs/image-ops/rust/target/wasm32-wasip2/release/image-ops.wasm \
+    --input example-jobs/image-ops/rust/mona.jpg --output /tmp/output.png \
+    -- --grayscale --brightness 20
+```
 
-The native provider can use Wasmtime's WASI host support. A browser provider
-needs a compatible browser host or shim and a loader for Preview 2 components,
-such as jco-generated bindings. Supporting Preview 2 components is distinct from
-supporting Preview 1 core modules; the runtime and artifact must match. Neither
-the broker nor either provider is changed by this example.
+The broker stores stdin and output as binary blobs. The provider supplies WASI
+services, runs the command, and reports its exit code and stream references.
 
 ## Verification
 

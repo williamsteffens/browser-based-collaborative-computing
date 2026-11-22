@@ -1,8 +1,7 @@
-// Import-free numeric RPC example. See README.md for build and submission steps.
-// count_primes(limit) returns the number of primes strictly below limit.
-// Returns -1 when limit is negative or greater than 1,000,000,000.
-
 #include <stdint.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 namespace {
 
@@ -21,14 +20,11 @@ void mark_composite(uint32_t odd) {
 
 }  // namespace
 
-extern "C" __attribute__((export_name("count_primes")))
 int32_t count_primes(int32_t input) {
     if (input < 0 || static_cast<uint32_t>(input) > kMaxLimit) return -1;
     const uint32_t limit = static_cast<uint32_t>(input);
     if (limit <= 2) return 0;
 
-    // Also support repeated calls on the same instance. Build with -fno-builtin
-    // so the compiler does not replace this loop with a libc memset call.
     for (uint32_t i = 0; i <= limit / 16; ++i) composite[i] = 0;
 
     for (uint32_t p = 3; p * p < limit; p += 2) {
@@ -43,4 +39,21 @@ int32_t count_primes(int32_t input) {
         if (!is_composite(n)) ++primes;
     }
     return static_cast<int32_t>(primes);
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) {
+        fprintf(stderr, "usage: primes LIMIT\n");
+        return 1;
+    }
+    char *end = nullptr;
+    errno = 0;
+    const long limit = strtol(argv[1], &end, 10);
+    if (errno || end == argv[1] || *end || limit < 0
+        || limit > kMaxLimit) {
+        fprintf(stderr, "LIMIT must be between 0 and 1000000000\n");
+        return 1;
+    }
+    printf("%d\n", count_primes(static_cast<int32_t>(limit)));
+    return 0;
 }

@@ -193,10 +193,6 @@ when running remotely. Local runs retain process-tree CPU/memory sampling.
 
 ### Workload types
 
-Numeric RPC tasks use `module`, `function`, `arguments`, and `expected_value`,
-as shown in the example config. Equality checks are exact; use deterministic
-results (for example integer prime counts).
-
 WASI Preview 2 tasks use a component module and binary stdin/stdout files:
 
 ```yaml
@@ -210,6 +206,8 @@ tasks:
 ```
 
 Build the component and supply these input/output files before validation.
+For Preview 1 core commands, set `wasi_version: preview1` on the task.
+The default is `preview2`.
 The runner compares stdout byte for byte and requires exit code zero.
 
 Native providers also support builtins:
@@ -260,7 +258,7 @@ preserve the exact submitted contract.
   Enabling it includes broker uploads per job; provider fetching is always
   part of the job. Repeated content hashes can still benefit from caching.
 - WASI requires `include_output_download: true` for correctness validation.
-  Numeric RPC and builtin results already arrive in the status response.
+  Builtin results already arrive in the status response.
 - Duration-run throughput counts successful, validated completions inside the
   measurement window divided by its configured duration. Drain successes are
   separate.
@@ -303,10 +301,9 @@ cargo build --release -p broker -p provider
 npm --prefix apps/provider/web run build
 ```
 
-Providers include optional `computation_seconds` in job results. Numeric RPC
-measures only the exported function call, after module download, compilation,
-instantiation, export lookup, and argument preparation. WASI measures the command
-entry point after component setup, excluding input download and output upload.
+Providers include optional `computation_seconds` in job results. WASI measures
+the command entry point after component setup, excluding input download and
+output upload.
 Guest I/O and runtime work performed during the call remain included. Builtins
 measure the runtime execution call, including backend dispatch and allocation.
 These are elapsed wall-clock timings, so operating-system scheduling can affect

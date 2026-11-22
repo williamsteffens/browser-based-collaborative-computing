@@ -1,5 +1,5 @@
 //! Explicit execution contracts and bounded binary I/O.
-use crate::{RpcCall, Workload};
+use crate::Workload;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -26,10 +26,6 @@ pub enum Execution {
         #[serde(default)]
         stdin: Option<BlobRef>,
     },
-    NumericRpc {
-        module_hash: String,
-        rpc: RpcCall,
-    },
     Builtin {
         workload: Workload,
         parameters: serde_json::Value,
@@ -39,8 +35,7 @@ pub enum Execution {
 impl Execution {
     pub fn module_hash(&self) -> Option<&str> {
         match self {
-            Self::WasiCommand { module_hash, .. }
-            | Self::NumericRpc { module_hash, .. } => Some(module_hash),
+            Self::WasiCommand { module_hash, .. } => Some(module_hash),
             Self::Builtin { .. } => None,
         }
     }

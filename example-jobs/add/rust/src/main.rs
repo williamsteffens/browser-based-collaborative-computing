@@ -1,4 +1,6 @@
-//! A WASI command: two whitespace-separated i32 values in, their sum out.
+//! A command-line tool to add two signed 32-bit integers
+//!
+//! Reads two whitespace-separated i32 values from stdin and writes their wrapping sum to stdout
 
 use std::{
     env,
@@ -41,7 +43,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err("Expected exactly two integers".into());
     }
 
-    // Preserve the original numeric example's signed 32-bit wraparound.
+    // Use signed 32-bit wraparound for overflowing sums.
     writeln!(io::stdout().lock(), "{}", left.wrapping_add(right))?;
     Ok(())
 }

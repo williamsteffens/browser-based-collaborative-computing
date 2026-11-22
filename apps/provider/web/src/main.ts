@@ -47,7 +47,6 @@ async function register(): Promise<void> {
         worker_id,
         hostname: new URLSearchParams(location.search).get("name")
             || "browser",
-        supports_wasm: true,
         supports_builtins: false,
         wasi_versions: ["preview1", "preview2"],
     });

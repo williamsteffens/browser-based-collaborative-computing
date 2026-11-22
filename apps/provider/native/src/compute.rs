@@ -1,4 +1,3 @@
-use crate::wasm_engine::WasmEngine;
 use anyhow::Context;
 use protocol::{Execution, Outcome, WorkUnit};
 use runtime::ComputeRuntime;
@@ -9,22 +8,12 @@ use uuid::Uuid;
 pub async fn execute(
     runtime: &dyn ComputeRuntime,
     broker: &dyn ProviderTransport,
-    wasm_engine: &mut WasmEngine,
     work: &WorkUnit,
     worker_id: Uuid,
     computation_seconds: &mut Option<f64>,
 ) -> anyhow::Result<Outcome> {
     *computation_seconds = None;
     match &work.execution {
-        Execution::NumericRpc { module_hash, rpc } => {
-            if !wasm_engine.contains(module_hash) {
-                let bytes = broker.fetch_module(module_hash).await?;
-                wasm_engine.compile_and_cache(module_hash, &bytes)?;
-            }
-            let result = wasm_engine.call(module_hash, rpc);
-            *computation_seconds = wasm_engine.computation_seconds;
-            Ok(Outcome::Value { value: result? })
-        }
         Execution::Builtin {
             workload,
             parameters,
@@ -85,12 +74,6 @@ mod tests {
     use protocol::Workload;
     use runtime::{RuntimeKind, create_runtime};
     use serde_json::{Value, json};
-    use std::time::Duration;
-    use uuid::Uuid;
-
-    fn wasm() -> WasmEngine {
-        WasmEngine::new(Duration::from_secs(1)).unwrap()
-    }
 
     fn broker() -> Box<dyn ProviderTransport> {
         transport::connect(
@@ -122,7 +105,6 @@ mod tests {
         let outcome = execute(
             runtime.as_ref(),
             broker().as_ref(),
-            &mut wasm(),
             &work,
             Uuid::new_v4(),
             &mut None,
@@ -140,7 +122,6 @@ mod tests {
         let error = execute(
             runtime.as_ref(),
             broker().as_ref(),
-            &mut wasm(),
             &work,
             Uuid::new_v4(),
             &mut None,
@@ -148,42 +129,6 @@ mod tests {
         .await
         .unwrap_err();
         assert!(format!("{error:#}").contains("equal length"));
-    }
-
-    #[tokio::test]
-    async fn executes_cached_module_rpc_without_downloading() {
-        let runtime = create_runtime(RuntimeKind::Cpu).unwrap();
-        let mut engine = wasm();
-        let bytes = wat::parse_str(
-            r#"(module
-            (func (export "add") (param i32 i32) (result i32)
-                local.get 0 local.get 1 i32.add))"#,
-        )
-        .unwrap();
-        engine.compile_and_cache("add", &bytes).unwrap();
-        let mut work = assignment(json!({}));
-        work.execution = Execution::NumericRpc {
-            module_hash: "add".into(),
-            rpc: protocol::RpcCall {
-                function: "add".into(),
-                arguments: vec![2.into(), 3.into()],
-            },
-        };
-        let mut seconds = None;
-        let outcome = execute(
-            runtime.as_ref(),
-            broker().as_ref(),
-            &mut engine,
-            &work,
-            Uuid::new_v4(),
-            &mut seconds,
-        )
-        .await
-        .unwrap();
-        assert!(
-            matches!(outcome, Outcome::Value { value } if value == json!(5))
-        );
-        assert!(seconds.unwrap() >= 0.0);
     }
 
     #[test]

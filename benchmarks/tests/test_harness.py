@@ -16,6 +16,7 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 from benchmarks.harness import __main__ as harness
+from benchmarks.harness.client import prepare
 from benchmarks.harness.config import Experiment, ROOT, load_config
 from benchmarks.harness.results import summarize
 
@@ -42,6 +43,19 @@ class ConfigTests(unittest.TestCase):
     def test_checked_in_config(self):
         config = load_config(ROOT / "benchmarks/configs/prime_compute.yml")
         self.assertEqual(config.experiment.jobs_per_run, 128)
+
+    def test_wasi_version_reaches_submission(self):
+        task = load_config(
+            ROOT / "benchmarks/configs/prime_compute.yml",
+        ).tasks[0].model_dump()
+        for version in ("preview1", "preview2"):
+            task["wasi_version"] = version
+            with self.subTest(version=version):
+                payload = prepare(task, lambda path, data: {"hash": "module"})
+                self.assertEqual(payload["execution"], {
+                    "kind": "wasi_command", "module_hash": "module",
+                    "wasi_version": version, "args": ["1000"], "stdin": None,
+                })
 
     def test_stopping_conditions(self):
         for limits in ({}, {"jobs_per_run": 1, "duration_seconds": 1}):

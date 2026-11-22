@@ -13,6 +13,4 @@ pub struct Cli {
     pub poll_interval_ms: NonZeroU64,
     #[arg(long, value_enum, default_value = "cpu")]
     pub runtime: RuntimeKind,
-    #[arg(long, default_value = "30000")]
-    pub wasm_timeout_ms: NonZeroU64,
 }

@@ -55,36 +55,28 @@ pub async fn submit(
             ));
         }
     }
-    match &request.execution {
-        Execution::WasiCommand { args, stdin, .. } => {
-            if args.len() > 128
-                || args.iter().any(|arg| arg.contains('\0'))
-                || args.iter().map(String::len).sum::<usize>() > 32_768
-            {
-                return Err(ServiceError::InvalidRequest("invalid arguments"));
-            }
-            if let Some(input) = stdin {
-                let bytes = state
-                    .get_blob(&input.blob_id)
-                    .await
-                    .map_err(|error| {
-                        tracing::error!(%error, "failed to load stdin");
-                        ServiceError::Internal
-                    })?
-                    .ok_or(ServiceError::InvalidRequest(
-                        "upload stdin first",
-                    ))?;
-                if bytes.len() as u64 != input.size {
-                    return Err(ServiceError::InvalidRequest(
-                        "stdin size does not match stored bytes",
-                    ));
-                }
+    if let Execution::WasiCommand { args, stdin, .. } = &request.execution {
+        if args.len() > 128
+            || args.iter().any(|arg| arg.contains('\0'))
+            || args.iter().map(String::len).sum::<usize>() > 32_768
+        {
+            return Err(ServiceError::InvalidRequest("invalid arguments"));
+        }
+        if let Some(input) = stdin {
+            let bytes = state
+                .get_blob(&input.blob_id)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "failed to load stdin");
+                    ServiceError::Internal
+                })?
+                .ok_or(ServiceError::InvalidRequest("upload stdin first"))?;
+            if bytes.len() as u64 != input.size {
+                return Err(ServiceError::InvalidRequest(
+                    "stdin size does not match stored bytes",
+                ));
             }
         }
-        Execution::NumericRpc { rpc, .. } if rpc.function.trim().is_empty() => {
-            return Err(ServiceError::InvalidRequest("empty RPC function"));
-        }
-        _ => {}
     }
     let job = Job {
         id: Uuid::new_v4(),

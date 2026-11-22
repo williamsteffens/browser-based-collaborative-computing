@@ -11,10 +11,6 @@ export interface ExecutionLimits {
 }
 
 export type Execution = {
-    kind: "numeric_rpc";
-    module_hash: string;
-    rpc: { function: string; arguments: number[] };
-} | {
     kind: "wasi_command";
     module_hash: string;
     wasi_version: "preview1" | "preview2";
@@ -27,7 +23,7 @@ export type Execution = {
 };
 
 export type Outcome =
-    | { kind: "value"; value: number | null }
+    | { kind: "value"; value: unknown }
     | { kind: "exited"; exit_code: number; stdout: BlobRef; stderr: BlobRef }
     | { kind: "timed_out" }
     | { kind: "resource_limit" | "trapped"; message: string }

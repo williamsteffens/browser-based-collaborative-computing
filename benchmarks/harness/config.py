@@ -1,6 +1,5 @@
 """Validate experiments before launching any processes."""
 
-import math
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -98,13 +97,12 @@ class Providers(Settings):
 
 class Task(Settings):
     name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
-    execution: Literal["numeric_rpc", "wasi_command", "builtin"]
+    execution: Literal["wasi_command", "builtin"]
     module: str | None = None
+    wasi_version: Literal["preview1", "preview2"] = "preview2"
     args: list[str] = Field(default_factory=list)
     stdin: str | None = None
     expected_stdout: str | None = None
-    function: str | None = None
-    arguments: list[int | float] = Field(default_factory=list)
     expected_value: object = None
     workload: str | None = None
     parameters: dict = Field(default_factory=dict)
@@ -113,8 +111,6 @@ class Task(Settings):
     def contract(self):
         if self.execution != "builtin" and not self.module:
             raise ValueError("WASM tasks require module")
-        if self.execution == "numeric_rpc" and not self.function:
-            raise ValueError("numeric_rpc requires function")
         if self.execution == "builtin" and not self.workload:
             raise ValueError("builtin requires workload")
         if self.execution == "wasi_command":
@@ -122,8 +118,6 @@ class Task(Settings):
                 raise ValueError("wasi_command requires expected_stdout")
         elif "expected_value" not in self.model_fields_set:
             raise ValueError("value tasks require expected_value")
-        if any(not math.isfinite(x) for x in self.arguments):
-            raise ValueError("RPC arguments must be finite")
         for name in ("module", "stdin", "expected_stdout"):
             path = getattr(self, name)
             if path and not (ROOT / path).is_file():

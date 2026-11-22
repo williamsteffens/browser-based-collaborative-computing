@@ -61,7 +61,6 @@ async fn heartbeat_for_registered_provider_returns_no_content() {
         serde_json::json!({
             "worker_id": worker_id,
             "hostname": "test-provider",
-            "supports_wasm": false,
         }),
     )
     .await;
@@ -81,7 +80,7 @@ async fn heartbeat_for_registered_provider_returns_no_content() {
 }
 
 #[tokio::test]
-async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
+async fn wasi_only_provider_skips_builtins_and_claims_command() {
     use serde_json::json;
 
     let app = server::router(AppState::default());
@@ -92,8 +91,8 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
         json!({
             "worker_id": worker_id,
             "hostname": "browser",
-            "supports_wasm": true,
             "supports_builtins": false,
+            "wasi_versions": ["preview1"],
         }),
     )
     .await;
@@ -146,8 +145,8 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
         "/jobs",
         json!({
             "execution": {
-                "kind": "numeric_rpc", "module_hash": module["hash"],
-                "rpc": {"function": "add", "arguments": [2, 3]},
+                "kind": "wasi_command", "module_hash": module["hash"],
+                "wasi_version": "preview1",
             },
         }),
     )
@@ -167,18 +166,6 @@ async fn wasm_only_provider_skips_builtins_and_completes_rpc() {
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let work: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(work["execution"]["module_hash"], module["hash"]);
-    let response = post_json(
-        app.clone(),
-        "/results",
-        json!({
-            "worker_id": worker_id,
-            "work_id": work["id"],
-            "job_id": work["job_id"],
-            "outcome": {"kind": "value", "value": 5},
-        }),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }
 
 async fn response_json(

@@ -73,7 +73,9 @@ cargo run -p provider
 
 Refer to the individual application READMEs for configuration and usage instructions.
 
-At the moment, ``curl`` is used in place of a CLI/website Client application. See examples of requests in the [README.md under /apps/client](apps/client/README.md).
+Submit built-in workloads or WASI commands through the HTTP API. See the
+[client guide](apps/client/README.md) for curl examples and the WASI submission
+script.
 
 ## Running Tests 
 

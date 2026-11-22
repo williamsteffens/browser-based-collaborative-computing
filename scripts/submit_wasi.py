@@ -1,4 +1,4 @@
-"""Upload and execute a WASI Preview 2 command through the broker."""
+"""Upload and execute a WASI command through the broker."""
 
 import argparse
 import json
@@ -24,14 +24,14 @@ def upload(base, path, file, limit):
     ))
 
 
-def submit(base, module, input_file, arguments):
+def submit(base, module, input_file, arguments, wasi_version="preview2"):
     module = upload(base, "/modules", module, 16 * 1024 * 1024)
     stdin = None if input_file is None else upload(
         base, "/blobs", input_file, 64 * 1024 * 1024,
     )
     payload = {
         "execution": {
-            "kind": "wasi_command", "wasi_version": "preview2",
+            "kind": "wasi_command", "wasi_version": wasi_version,
             "module_hash": module["hash"], "args": arguments,
             "stdin": stdin,
         },
@@ -55,6 +55,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--broker", default="http://127.0.0.1:42069")
     parser.add_argument("--module", type=Path, required=True)
+    parser.add_argument(
+        "--wasi-version", choices=["preview1", "preview2"],
+        default="preview2",
+    )
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--timeout", type=float, default=120)
@@ -64,7 +68,9 @@ def main():
     if arguments[:1] == ["--"]:
         arguments = arguments[1:]
     base = options.broker.rstrip("/")
-    job = submit(base, options.module, options.input, arguments)
+    job = submit(
+        base, options.module, options.input, arguments, options.wasi_version,
+    )
     print(f"Submitted job {job['id']}", file=sys.stderr)
     outcome = wait(base, job["id"], options.timeout)
     if outcome["kind"] != "exited":

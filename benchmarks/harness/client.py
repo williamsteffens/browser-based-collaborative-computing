@@ -34,20 +34,15 @@ def prepare(task, upload):
     else:
         module = upload("/modules", (ROOT / task["module"]).read_bytes())
         execution["module_hash"] = module["hash"]
-        if kind == "numeric_rpc":
-            execution["rpc"] = {
-                "function": task["function"],
-                "arguments": task["arguments"],
-            }
-        else:
-            stdin = None
-            if task["stdin"]:
-                stdin = upload(
-                    "/blobs", (ROOT / task["stdin"]).read_bytes(),
-                )
-            execution.update(
-                wasi_version="preview2", args=task["args"], stdin=stdin,
+        stdin = None
+        if task["stdin"]:
+            stdin = upload(
+                "/blobs", (ROOT / task["stdin"]).read_bytes(),
             )
+        execution.update(
+            wasi_version=task["wasi_version"],
+            args=task["args"], stdin=stdin,
+        )
     return {"execution": execution}
 
 

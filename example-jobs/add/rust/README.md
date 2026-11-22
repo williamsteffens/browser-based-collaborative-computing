@@ -2,7 +2,7 @@
 
 A dependency-free Rust command that reads exactly two whitespace-separated
 signed 32-bit integers from stdin and writes their sum followed by a newline
-to stdout. Overflow wraps at 32 bits, matching the original numeric example.
+to stdout. Overflow wraps at 32 bits.
 Errors and help go to stderr. Success returns exit status zero; failure returns
 a nonzero status. Input is limited to 128 bytes, including whitespace.
 
@@ -53,12 +53,18 @@ stdin, stdout, stderr, and arguments. No custom WIT contract or generated
 application bindings are required. Preview 2 still uses the Component Model
 and standard WASI interfaces internally.
 
-This replaces the old core WASM `add(i32, i32)` export. The existing broker and
-provider numeric RPC path cannot invoke the rewritten example. A compatible
-provider must supply WASI services, feed input bytes to stdin, run the command,
-and collect stdout, stderr, and exit status. Provider changes are separate from
-this example. See the [image example](../../image-ops/rust/README.md) for the
-same execution model applied to binary image data.
+Both providers support this command through `wasi_command` execution.
+From the repository root, with the broker and a provider running:
+
+```bash
+printf '10 23\n' > /tmp/add-input.txt
+python scripts/submit_wasi.py \
+    --module example-jobs/add/rust/target/wasm32-wasip2/release/add.wasm \
+    --input /tmp/add-input.txt
+```
+
+The output is `33` followed by a newline. See the
+[image example](../../image-ops/rust/README.md) for binary stdin/stdout.
 
 ## Verification
 
@@ -79,48 +85,3 @@ ADD_WASM="$PWD/target/wasm32-wasip2/release/add.wasm" \
 
 The tests cover normal and negative values, overflow, malformed input, input
 limits, help, errors, and separation of stdout from stderr.
-
-The module is `target/wasm32-unknown-unknown/release/wasm_add.wasm`, relative
-to the example directory. This package builds independently of the native
-workspace.
-
-Start the broker and a browser provider as described in the
-[provider instructions](../../../provider/README.md). Keep the provider at
-<http://127.0.0.1:42069/provider/> running while submitting the job.
-
-From the example directory, upload the module:
-
-```bash
-curl --fail-with-body http://127.0.0.1:42069/modules \
-    -H 'Content-Type: application/wasm' \
-    --data-binary @target/wasm32-unknown-unknown/release/add.wasm
-```
-
-Replace `HASH` below with the returned `hash`, then submit the job:
-
-```bash
-curl --fail-with-body http://127.0.0.1:42069/jobs \
-    -H 'Content-Type: application/json' \
-    -d '{
-        "module_hash": "hash",
-        "rpc": {"function": "add", "arguments": [10, 23]}
-    }'
-```
-
-Replace `JOB_ID` with the returned `id` to retrieve its status:
-
-```bash
-curl --fail-with-body http://127.0.0.1:42069/jobs/JOB_ID
-```
-
-Once a browser provider finishes the job, the response contains:
-
-```json
-{
-    "Completed": {
-        "job_id": "JOB_ID",
-        "success": true,
-        "result": 33
-    }
-}
-```

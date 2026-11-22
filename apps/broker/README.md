@@ -104,14 +104,16 @@ Jobs use the explicit execution protocol:
 ```json
 {
     "execution": {
-        "kind": "numeric_rpc",
+        "kind": "wasi_command",
         "module_hash": "HASH",
-        "rpc": {"function": "add", "arguments": [10, 23]}
+        "wasi_version": "preview2",
+        "args": [],
+        "stdin": {"blob_id": "INPUT_ID", "size": 6}
     }
 }
 ```
 
-Other kinds are `builtin` and `wasi_command`. Commands declare `wasi_version`
+The other kind is `builtin`. Commands declare `wasi_version`
 as `preview1` or `preview2`, optional `args`, and optional `stdin` as a BlobRef.
 Results include `worker_id`, `work_id`, `job_id`, a typed `outcome`, and optional
 `computation_seconds`. Legacy job and result fields are not the merged API.

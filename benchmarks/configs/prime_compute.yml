@@ -35,32 +35,32 @@ providers:
 
 tasks:
   - name: primes-1k
-    execution: numeric_rpc
+    execution: wasi_command
+    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
-    function: count_primes
-    arguments: [1000]
-    expected_value: 168
+    args: ["1000"]
+    expected_stdout: example-jobs/primes/c++/expected/1000.txt
 
   - name: primes-10k
-    execution: numeric_rpc
+    execution: wasi_command
+    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
-    function: count_primes
-    arguments: [10000]
-    expected_value: 1229
+    args: ["10000"]
+    expected_stdout: example-jobs/primes/c++/expected/10000.txt
 
   - name: primes-100k
-    execution: numeric_rpc
+    execution: wasi_command
+    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
-    function: count_primes
-    arguments: [100000]
-    expected_value: 9592
+    args: ["100000"]
+    expected_stdout: example-jobs/primes/c++/expected/100000.txt
 
   - name: primes-1m
-    execution: numeric_rpc
+    execution: wasi_command
+    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
-    function: count_primes
-    arguments: [1000000]
-    expected_value: 78498
+    args: ["1000000"]
+    expected_stdout: example-jobs/primes/c++/expected/1000000.txt
 
 measurement:
   include_uploads: false

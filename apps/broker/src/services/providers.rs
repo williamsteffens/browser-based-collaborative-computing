@@ -25,14 +25,21 @@ pub async fn register(
         status: WorkerStatus::Online,
         last_heartbeat: now(),
     };
+
     state
         .inner
         .write()
         .await
         .providers
         .insert(provider.worker_id, provider.clone());
-    tracing::info!(worker_id = %provider.worker_id, hostname = %provider.hostname,
-        supports_wasm = provider.capabilities.supports_wasm, "provider registered");
+
+    tracing::info!(
+        worker_id = %provider.worker_id,
+        hostname = %provider.hostname,
+        wasi_versions = ?provider.capabilities.wasi_versions,
+        "provider registered"
+    );
+
     provider
 }
 
