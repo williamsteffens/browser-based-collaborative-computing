@@ -9,12 +9,47 @@ from unittest.mock import Mock, patch
 from pydantic import ValidationError
 from selenium.common.exceptions import TimeoutException
 
-from benchmarks.harness.config import Providers
+from benchmarks.harness.config import Providers, ROOT
 from benchmarks.harness.stack import Stack
 from benchmarks.tests.test_harness import configuration
 
 
 class SeleniumTests(unittest.TestCase):
+    def test_native_comparison_starts_processes(self):
+        settings = self.settings(kind=["browser", "native"])
+        settings.broker.managed = False
+        with tempfile.TemporaryDirectory() as directory:
+            stack = Stack(settings, 2, Path(directory), browser="native")
+            with (
+                patch.object(stack, "wait"),
+                patch.object(stack, "process") as process,
+                patch.object(stack, "start_browser") as browser,
+                patch.object(stack.resource_monitor, "add") as add,
+                patch("benchmarks.harness.stack.get_json", return_value=[]),
+                patch("benchmarks.harness.stack.psutil.Process"),
+            ):
+                with stack:
+                    self.assertEqual(process.call_count, 2)
+                    self.assertEqual(add.call_count, 2)
+                    self.assertEqual(process.call_args.args[0], [
+                        str(ROOT / settings.providers.binary),
+                        "--broker", settings.broker.url,
+                        "--transport", "http-polling",
+                    ])
+                    browser.assert_not_called()
+
+    def test_runtime_selection(self):
+        self.assertEqual(Providers().runtimes, ["chrome"])
+        self.assertEqual(
+            Providers(kind=["browser", "native"]).runtimes,
+            ["chrome", "native"],
+        )
+        self.assertEqual(Providers(kind="native").runtimes, ["native"])
+        self.assertEqual(
+            Providers(kind=["native", "browser"]).runtimes,
+            ["native", "chrome"],
+        )
+
     def settings(self, **values):
         data = configuration()
         data["providers"] = {"kind": "browser", **values}
@@ -115,6 +150,9 @@ class SeleniumTests(unittest.TestCase):
             {"grid_url": "file:///tmp/grid", "broker_url": "http://broker"},
             {"broker_url": "http://broker/path"},
             {"kind": "native", "grid_url": "http://grid:4444"},
+            {"kind": []},
+            {"kind": ["native", "native"]},
+            {"kind": ["unknown"]},
             {"browser": "webkit"},
             {"browsers": []},
             {"browsers": ["chrome", "chrome"]},

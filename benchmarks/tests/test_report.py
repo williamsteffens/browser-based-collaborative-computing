@@ -70,6 +70,16 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(other.layout.title.text,
                          "Timelines: native-task-2w-1c-r1")
 
+    def test_native_comparison_in_browser_report(self):
+        self.config["providers"] = {
+            "kind": ["browser", "native"], "browsers": ["chrome"],
+        }
+        runs = load_runs(self.directory, self.config)
+        self.assertEqual(len(runs), 6)
+        self.assertEqual([run["browser"] for run in runs],
+                         ["chrome", "native"] * 3)
+        self.assertEqual(runs[1]["status"], "finished")
+
 
     def test_standalone_html_preserves_artifacts(self):
         before = {

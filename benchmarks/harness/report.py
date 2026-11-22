@@ -32,10 +32,16 @@ def read_records(path):
 def load_runs(directory, config):
     experiment = config["experiment"]
     providers = config["providers"]
-    browsers = (
-        providers.get("browsers", [providers.get("browser", "chrome")])
-        if providers["kind"] == "browser" else ["native"]
-    )
+    kinds = providers["kind"]
+    if isinstance(kinds, str):
+        kinds = [kinds]
+    browsers = [
+        runtime for kind in kinds
+        for runtime in (
+            providers.get("browsers", [providers.get("browser", "chrome")])
+            if kind == "browser" else ["native"]
+        )
+    ]
     runs = []
     for task, workers, clients, repetition, browser in itertools.product(
         config["tasks"], experiment["workers"],

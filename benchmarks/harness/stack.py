@@ -16,7 +16,7 @@ from .resources import ResourceMonitor
 class Stack:
     def __init__(self, config, workers, directory, browser=None):
         self.config = config
-        self.browser = browser or config.providers.browsers[0]
+        self.browser = browser or config.providers.runtimes[0]
         self.workers = workers
         self.directory = directory
         self.resources = ExitStack()
@@ -85,7 +85,7 @@ class Stack:
                 raise RuntimeError(
                     "benchmark requires a broker with no existing providers"
                 )
-            if config.providers.kind == "native":
+            if self.browser == "native":
                 for index in range(self.workers):
                     process = self.process([
                         str(ROOT / config.providers.binary),

@@ -209,8 +209,7 @@ def execute(config):
             config.experiment.workers,
             config.experiment.concurrent_clients,
             range(1, config.experiment.repetitions + 1),
-            (config.providers.browsers
-             if config.providers.kind == "browser" else ["native"]),
+            config.providers.runtimes,
         )
         for task, workers, clients, repetition, browser in matrix:
             name = (

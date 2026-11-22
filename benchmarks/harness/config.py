@@ -44,7 +44,9 @@ class Broker(Settings):
 
 
 class Providers(Settings):
-    kind: Literal["browser", "native"] = "browser"
+    kind: list[Literal["browser", "native"]] = Field(
+        default_factory=lambda: ["browser"], min_length=1,
+    )
     transport: Literal["http-polling"] = "http-polling"
     browsers: list[Literal["chrome", "chromium", "firefox", "edge"]] = Field(
         default_factory=lambda: ["chrome"], min_length=1,
@@ -55,6 +57,18 @@ class Providers(Settings):
     browser_arguments: list[str] = Field(default_factory=list)
     headless: bool = True
     binary: str = "target/release/provider"
+
+    @property
+    def runtimes(self):
+        return [
+            runtime for kind in self.kind
+            for runtime in (self.browsers if kind == "browser" else ["native"])
+        ]
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def legacy_kind(cls, value):
+        return [value] if isinstance(value, str) else value
 
 
     @model_validator(mode="before")
@@ -69,6 +83,8 @@ class Providers(Settings):
 
     @model_validator(mode="after")
     def browser_settings(self):
+        if len(set(self.kind)) != len(self.kind):
+            raise ValueError("kind must not contain duplicates")
         self.browsers = [
             "chrome" if browser == "chromium" else browser
             for browser in self.browsers
@@ -88,7 +104,7 @@ class Providers(Settings):
                 if name == "broker_url" and url.path not in ("", "/"):
                     raise ValueError("providers.broker_url must be an origin")
                 setattr(self, name, value.rstrip("/"))
-        if self.kind == "native" and (self.grid_url or self.broker_url):
+        if "browser" not in self.kind and (self.grid_url or self.broker_url):
             raise ValueError(
                 "Grid and browser broker URLs require browser kind"
             )
@@ -216,8 +232,7 @@ class Experiment(Settings):
             len(self.tasks) * len(self.experiment.workers)
             * len(self.experiment.concurrent_clients)
             * self.experiment.repetitions
-            * (len(self.providers.browsers)
-               if self.providers.kind == "browser" else 1) > 1
+            * len(self.providers.runtimes) > 1
         ):
             raise ValueError(
                 "external brokers support one run; use managed: true "

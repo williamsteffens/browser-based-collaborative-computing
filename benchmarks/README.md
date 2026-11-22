@@ -25,7 +25,7 @@ Use `providers.browser_binary` for a nonstandard browser executable and
 `providers.browser_arguments` for additional command-line arguments.
 
 The example uses the checked-in primes module. For a native-only experiment,
-set `providers.kind: native`; the browser build and installation are optional.
+set `providers.kind: [native]`; the browser build and installation are optional.
 Builds happen explicitly before the experiment and are never timed.
 
 ## Run with Prometheus and Grafana
@@ -156,11 +156,27 @@ The only implemented transport is `http-polling`. Future provider transports
 can be selected here once implemented; Locust's submission traffic can remain
 HTTP while the actual provider transport varies.
 
+### Native providers
+
+To launch native provider processes from the config, use:
+
+```yaml
+providers:
+    kind: [native]
+    transport: http-polling
+    binary: target/release/provider
+```
+
+Build the executable first with `cargo build --release -p provider`.
+The harness starts one process per configured worker, waits for registration,
+and stops the processes after each run. `binary` is optional and defaults to
+the path above. Run the same harness command as for browser experiments.
+
 ### Browser comparisons
 
 ```yaml
 providers:
-    kind: browser
+    kind: [browser, native]
     browsers: [chrome, firefox, edge]
     headless: true
 ```
@@ -168,7 +184,11 @@ providers:
 Each browser runs the full task/worker/client/repetition matrix independently,
 with a fresh broker and a homogeneous set of workers. Browsers run sequentially;
 this does not create mixed-browser worker pools. Two browsers double the run
-count. Native providers run the matrix once, labeled `native`.
+count. Use `kind: [browser, native]` to also run the full matrix with local
+native providers, labeled `native`. Kinds run in the listed order and must be
+unique. The default is `[browser]`; `[native]` runs only native providers.
+Build the native provider first; `providers.binary` selects its executable.
+Existing scalar values (`kind: browser` or `kind: native`) remain supported.
 
 Run directory names, summary CSV/JSON, measured plans, and Prometheus/Grafana
 labels include the browser. The manifest preserves browser versions per run.
@@ -188,7 +208,7 @@ broker:
     managed: true
     bind_host: 0.0.0.0
 providers:
-    kind: browser
+    kind: [browser]
     browsers: [chrome, firefox]
     headless: true
     grid_url: http://localhost:4444

@@ -24,7 +24,7 @@ broker:
   # bind_host: 0.0.0.0
 
 providers:
-  kind: browser
+  kind: [browser, native]
   transport: http-polling
   # browsers: [chrome, firefox, edge]
   browsers: [chrome]

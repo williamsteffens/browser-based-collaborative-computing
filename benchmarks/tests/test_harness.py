@@ -148,6 +148,13 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             Experiment.model_validate(data)
 
+    def test_external_broker_disallows_native_comparison(self):
+        data = configuration()
+        data["broker"] = {"managed": False}
+        data["providers"] = {"kind": ["browser", "native"]}
+        with self.assertRaises(ValidationError):
+            Experiment.model_validate(data)
+
 
 class BrokerHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -334,7 +341,8 @@ class ExecutionTests(unittest.TestCase):
     def test_matrix_warmup_and_summaries(self):
         data = configuration()
         data["providers"] = {
-            "kind": "browser", "browsers": ["chrome", "firefox"],
+            "kind": ["browser", "native"],
+            "browsers": ["chrome", "firefox"],
         }
         data["tasks"] = [load_config(
             ROOT / "benchmarks/configs/prime_compute.yml",
@@ -366,28 +374,28 @@ class ExecutionTests(unittest.TestCase):
                 stack = stack_class.return_value.__enter__.return_value
                 stack.browsers = []
                 harness.execute(config)
-                self.assertEqual(stack_class.call_count, 16)
-                self.assertEqual(stack.wait.call_count, 16)
+                self.assertEqual(stack_class.call_count, 24)
+                self.assertEqual(stack.wait.call_count, 24)
             experiment_dir = next(Path(directory).iterdir())
             rows = list(csv.DictReader(
                 (experiment_dir / "summary.csv").read_text().splitlines(),
             ))
-            self.assertEqual(len(rows), 16)
+            self.assertEqual(len(rows), 24)
             self.assertEqual({row["browser"] for row in rows},
-                             {"chrome", "firefox"})
+                             {"chrome", "firefox", "native"})
             self.assertEqual({row["concurrent_clients"] for row in rows},
                              {"1", "4"})
             self.assertEqual(len(list(experiment_dir.glob("*/summary.json"))),
-                             16)
+                             24)
             manifest = json.loads(
                 (experiment_dir / "manifest.json").read_text(),
             )
             self.assertEqual(manifest["status"], "complete")
         self.assertEqual([event[0] for event in events],
-                         ["warmup", "measured"] * 16)
+                         ["warmup", "measured"] * 24)
         self.assertTrue(all(event[2] is None for event in events[::2]))
         self.assertTrue(all(event[2] == 7 for event in events[1::2]))
-        self.assertEqual(len({event[3] for event in events}), 16)
+        self.assertEqual(len({event[3] for event in events}), 24)
 
 
 if __name__ == "__main__":
