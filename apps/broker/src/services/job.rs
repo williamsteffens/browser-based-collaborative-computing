@@ -1,4 +1,4 @@
-//! Validate execution contracts and atomically enqueue compatible work.
+//! Job Validation and atomic creation of queued work
 use super::ServiceError;
 use crate::state::{AppState, JobTiming};
 use protocol::{Execution, Job, JobRequest, JobStatus, WasiVersion, WorkUnit};

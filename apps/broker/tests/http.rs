@@ -228,6 +228,7 @@ async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
         json!({
             "execution": {"kind": "wasi_command", "module_hash": module["hash"],
                 "wasi_version": "preview2", "stdin": input, "args": []},
+            "limits": {"stdout_bytes": 3, "stderr_bytes": 16},
         }),
     )
     .await;
@@ -245,6 +246,48 @@ async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
         .unwrap();
     let work = response_json(claim).await;
     let work_id = work["id"].as_str().unwrap();
+    for (uploader, stream, data, status, message) in [
+        (
+            uuid::Uuid::new_v4(),
+            "stdout",
+            "",
+            StatusCode::CONFLICT,
+            "unknown or mismatched assignment",
+        ),
+        (
+            worker,
+            "unknown",
+            "",
+            StatusCode::BAD_REQUEST,
+            "unknown stream",
+        ),
+        (
+            worker,
+            "stdout",
+            "four",
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "output limit",
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/providers/{uploader}/work/{work_id}/outputs/{stream}",
+                    ))
+                    .body(Body::from(data))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(
+            to_bytes(response.into_body(), 4096).await.unwrap(),
+            message
+        );
+    }
     let mut blobs = Vec::new();
     for (stream, data) in [("stdout", ""), ("stderr", "bad input\n")] {
         let uploaded = app

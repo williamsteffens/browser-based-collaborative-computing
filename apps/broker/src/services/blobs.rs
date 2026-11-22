@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 pub const MAX_BLOB_SIZE: usize = 64 * 1024 * 1024;
 
-/// Store bytes under their content hash.
+/// Store bytes under their content hash
 pub async fn store(
     state: &AppState,
     bytes: &[u8],

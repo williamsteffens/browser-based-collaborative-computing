@@ -1,7 +1,7 @@
 //! HTTP endpoints for job submission and WASM module storage.
 
 use crate::{
-    services::{ServiceError, blobs, job, modules},
+    services::{ServiceError, job, modules},
     state::AppState,
 };
 use axum::{
@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use protocol::{BlobRef, Job, JobRequest, JobStatus, WasmModule};
+use protocol::{Job, JobRequest, JobStatus, WasmModule};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -24,11 +24,6 @@ pub fn router() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(modules::MAX_MODULE_SIZE)),
         )
         .route("/modules/{hash}", get(download_module))
-        .route(
-            "/providers/{worker}/work/{work}/outputs/{stream}",
-            post(upload_output)
-                .layer(DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE)),
-        )
         .route("/jobs", post(submit_job))
         .route("/jobs/status", get(list_jobs))
         .route("/jobs/{id}", get(get_job))
@@ -45,7 +40,11 @@ pub async fn get_job(
     Path(id): Path<Uuid>,
 ) -> Result<Response, StatusCode> {
     let status = job::get(&state, id).await.ok_or(StatusCode::NOT_FOUND)?;
+
     let mut response = Json(status).into_response();
+
+    // Add scheduling time once the job has first been assigned
+    // Later retries do not change this measurement
     if let Some(seconds) = job::scheduling_latency(&state, id).await {
         response.headers_mut().insert(
             "x-scheduling-latency-seconds",
@@ -90,45 +89,4 @@ async fn download_module(
         }
         Err(error) => super::routes::service_error(error).into_response(),
     }
-}
-
-async fn upload_output(
-    State(state): State<AppState>,
-    Path((worker, work, stream)): Path<(Uuid, Uuid, String)>,
-    bytes: Bytes,
-) -> Result<(StatusCode, Json<BlobRef>), (StatusCode, String)> {
-    let limit = {
-        let inner = state.inner.read().await;
-        let assignment = inner
-            .scheduler
-            .worker_assignment(work, worker)
-            .ok_or_else(|| {
-                super::routes::service_error(
-                    crate::services::ServiceError::Conflict,
-                )
-            })?;
-        match stream.as_str() {
-            "stdout" => assignment.limits.stdout_bytes,
-            "stderr" => assignment.limits.stderr_bytes,
-            _ => {
-                return Err((StatusCode::BAD_REQUEST, "unknown stream".into()));
-            }
-        }
-    };
-    if bytes.len() as u64 > limit {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, "output limit".into()));
-    }
-    let blob = blobs::store(&state, &bytes)
-        .await
-        .map_err(super::routes::service_error)?;
-    let mut inner = state.inner.write().await;
-    if inner.scheduler.worker_assignment(work, worker).is_none() {
-        return Err(super::routes::service_error(
-            crate::services::ServiceError::Conflict,
-        ));
-    }
-    inner
-        .output_blobs
-        .insert((work, worker, blob.blob_id.clone()));
-    Ok((StatusCode::CREATED, Json(blob)))
 }

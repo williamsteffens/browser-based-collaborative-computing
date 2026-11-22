@@ -1,16 +1,17 @@
 //! HTTP endpoints for provider registration and work exchange.
 
 use crate::{
-    services::{providers, work},
+    services::{blobs, providers, work},
     state::AppState,
 };
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, State},
     http::StatusCode,
     routing::{get, post},
 };
-use protocol::{WorkResult, WorkUnit, WorkerInfo, WorkerRegistration};
+use protocol::{BlobRef, WorkResult, WorkUnit, WorkerInfo, WorkerRegistration};
 use uuid::Uuid;
 
 pub fn router() -> Router<AppState> {
@@ -19,6 +20,11 @@ pub fn router() -> Router<AppState> {
         .route("/providers/register", post(register))
         .route("/providers/{id}/heartbeat", post(heartbeat))
         .route("/providers/{id}/work", get(claim))
+        .route(
+            "/providers/{worker}/work/{work}/outputs/{stream}",
+            post(upload_output)
+                .layer(DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE)),
+        )
         .route("/results", post(complete))
 }
 
@@ -62,5 +68,16 @@ async fn complete(
     work::complete(&state, result)
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(super::routes::service_error)
+}
+
+async fn upload_output(
+    State(state): State<AppState>,
+    Path((worker, work_id, stream)): Path<(Uuid, Uuid, String)>,
+    bytes: Bytes,
+) -> Result<(StatusCode, Json<BlobRef>), (StatusCode, String)> {
+    work::upload_output(&state, worker, work_id, &stream, &bytes)
+        .await
+        .map(|blob| (StatusCode::CREATED, Json(blob)))
         .map_err(super::routes::service_error)
 }

@@ -8,6 +8,7 @@ pub mod work;
 #[derive(Debug)]
 pub enum ServiceError {
     InvalidRequest(&'static str),
+    PayloadTooLarge(&'static str),
     NotFound,
     Conflict,
     Internal,

@@ -249,7 +249,7 @@ Copy the returned `hash` into the request below. Start a browser provider, then 
 ```bash
 curl http://localhost:42069/jobs \
   -H 'Content-Type: application/json' \
-  -d '{"module_hash":"a34cc78ca4b7be2f1f5cf0f1dc928aa234293a3f91ebf5951d02ba2d1f0a66d3","rpc":{"function":"add","arguments":[10,23]}}'
+  -d '{"module_hash":"<hash>","rpc":{"function":"add","arguments":[10,23]},"parameters":{}}'
 ```
 
 Poll `/jobs/<id>` using the returned job ID. Completion contains `result: {"value":33}`. Modules and jobs are stored in memory and are lost when the broker restarts. The RPC ABI accepts positional numeric arguments for i32/f32/f64 exports and returns numeric values (an array for multiple results, null for void). i64, WASI, imports, and pointer/string arguments are not supported. WASM calls run on browser providers; native providers continue to execute built-in workloads. Each call gets a fresh WASM instance. The broker checks the binary header; the browser validates the full module and verifies its SHA-256 hash before execution. Traps and invalid exports fail the job.

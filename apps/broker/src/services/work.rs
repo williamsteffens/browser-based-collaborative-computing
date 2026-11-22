@@ -1,8 +1,10 @@
 //! Capability-aware work assignment and result acceptance.
 
-use super::{ServiceError, providers};
+use super::{ServiceError, blobs, providers};
 use crate::state::AppState;
-use protocol::{JobResult, JobStatus, WorkResult, WorkUnit, WorkerStatus};
+use protocol::{
+    BlobRef, JobResult, JobStatus, WorkResult, WorkUnit, WorkerStatus,
+};
 use uuid::Uuid;
 
 /// Return an existing assignment or claim compatible queued work.
@@ -51,6 +53,42 @@ pub async fn claim(
     tracing::info!(%worker_id, work_id = %work.id, job_id = %work.job_id,
         "work assigned");
     Ok(Some(work))
+}
+
+/// Store stdout or stderr for a live assignment and record output ownership.
+pub async fn upload_output(
+    state: &AppState,
+    worker: Uuid,
+    work_id: Uuid,
+    stream: &str,
+    bytes: &[u8],
+) -> Result<BlobRef, ServiceError> {
+    let limit = {
+        let inner = state.inner.read().await;
+        let assignment = inner
+            .scheduler
+            .worker_assignment(work_id, worker)
+            .ok_or(ServiceError::Conflict)?;
+        match stream {
+            "stdout" => assignment.limits.stdout_bytes,
+            "stderr" => assignment.limits.stderr_bytes,
+            _ => return Err(ServiceError::InvalidRequest("unknown stream")),
+        }
+    };
+    if bytes.len() as u64 > limit {
+        return Err(ServiceError::PayloadTooLarge("output limit"));
+    }
+    let blob = blobs::store(state, bytes).await?;
+    let mut inner = state.inner.write().await;
+    // The lease may have expired while the blob was being stored.
+    inner
+        .scheduler
+        .worker_assignment(work_id, worker)
+        .ok_or(ServiceError::Conflict)?;
+    inner
+        .output_blobs
+        .insert((work_id, worker, blob.blob_id.clone()));
+    Ok(blob)
 }
 
 /// Accept results only from the worker holding the exact assignment.

@@ -43,10 +43,12 @@ impl AppState {
         hash: &str,
         bytes: &[u8],
     ) -> anyhow::Result<()> {
-        match &self.storage {
-            Storage::InMemory => {}
-            Storage::Postgres(database) => {
-                database.store_module(hash, bytes).await?;
+        if !self.module_exists(hash).await? {
+            match &self.storage {
+                Storage::InMemory => {}
+                Storage::Postgres(database) => {
+                    database.store_module(hash, bytes).await?;
+                }
             }
         }
         self.inner
@@ -55,6 +57,19 @@ impl AppState {
             .modules
             .insert(hash.to_owned(), Arc::from(bytes));
         Ok(())
+    }
+
+    pub(crate) async fn module_exists(
+        &self,
+        hash: &str,
+    ) -> anyhow::Result<bool> {
+        if self.inner.read().await.modules.contains_key(hash) {
+            return Ok(true);
+        }
+        match &self.storage {
+            Storage::InMemory => Ok(false),
+            Storage::Postgres(database) => database.module_exists(hash).await,
+        }
     }
 
     pub(crate) async fn get_module(
@@ -79,23 +94,37 @@ impl AppState {
         id: &str,
         bytes: &[u8],
     ) -> anyhow::Result<()> {
-        // Serialize uploads so concurrent requests cannot exceed the cache cap.
+        let exists = self.blob_exists(id).await?;
+        // Serialize uploads so concurrent requests cannot exceed the cache cap
         let mut inner = self.inner.write().await;
-        if !inner.blobs.contains_key(id) {
-            let used: usize = inner.blobs.values().map(|blob| blob.len()).sum();
-            anyhow::ensure!(
-                used + bytes.len() <= 512 * 1024 * 1024,
-                "blob storage full"
-            );
+        if inner.blobs.contains_key(id) {
+            return Ok(());
         }
-        match &self.storage {
-            Storage::InMemory => {}
-            Storage::Postgres(database) => {
-                database.store_blob(id, bytes).await?;
+        let used: usize = inner.blobs.values().map(|blob| blob.len()).sum();
+        anyhow::ensure!(
+            used + bytes.len() <= 512 * 1024 * 1024,
+            "blob storage full"
+        );
+        if !exists {
+            match &self.storage {
+                Storage::InMemory => {}
+                Storage::Postgres(database) => {
+                    database.store_blob(id, bytes).await?;
+                }
             }
         }
         inner.blobs.insert(id.to_owned(), Arc::from(bytes));
         Ok(())
+    }
+
+    pub(crate) async fn blob_exists(&self, id: &str) -> anyhow::Result<bool> {
+        if self.inner.read().await.blobs.contains_key(id) {
+            return Ok(true);
+        }
+        match &self.storage {
+            Storage::InMemory => Ok(false),
+            Storage::Postgres(database) => database.blob_exists(id).await,
+        }
     }
 
     pub(crate) async fn get_blob(
@@ -193,4 +222,41 @@ pub(crate) struct BrokerState {
     pub providers: HashMap<Uuid, WorkerInfo>,
     pub pending_work: HashSet<Uuid>,
     pub reaping_jobs: HashSet<Uuid>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn blob_exists_handles_string_ids_and_concurrent_duplicate_uploads() {
+        let state = AppState::default();
+        assert!(!state.blob_exists("blob-hash").await.unwrap());
+        let (first, second) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                tokio::join!(
+                    state.store_blob("blob-hash", b"input"),
+                    state.store_blob("blob-hash", b"input"),
+                )
+            })
+            .await
+            .expect("duplicate uploads must not deadlock");
+        first.unwrap();
+        second.unwrap();
+        assert!(state.blob_exists("blob-hash").await.unwrap());
+        let blob = state.get_blob("blob-hash").await.unwrap().unwrap();
+        assert_eq!(&*blob, b"input");
+        assert!(!state.blob_exists("missing").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn module_exists_handles_missing_and_stored_modules() {
+        let state = AppState::default();
+        assert!(!state.module_exists("module-hash").await.unwrap());
+        state.store_module("module-hash", b"module").await.unwrap();
+        state.store_module("module-hash", b"module").await.unwrap();
+        assert!(state.module_exists("module-hash").await.unwrap());
+        let module = state.get_module("module-hash").await.unwrap().unwrap();
+        assert_eq!(&*module, b"module");
+    }
 }

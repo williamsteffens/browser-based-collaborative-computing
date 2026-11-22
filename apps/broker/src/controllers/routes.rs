@@ -25,6 +25,9 @@ pub(super) fn service_error(
         ServiceError::InvalidRequest(message) => {
             (StatusCode::BAD_REQUEST, message.into())
         }
+        ServiceError::PayloadTooLarge(message) => {
+            (StatusCode::PAYLOAD_TOO_LARGE, message.into())
+        }
         ServiceError::NotFound => {
             (StatusCode::NOT_FOUND, "unknown provider".into())
         }
