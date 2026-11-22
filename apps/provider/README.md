@@ -29,12 +29,46 @@ The provider can be ran natively using the Rust implementation (mainly used for 
 cargo run -p provider
 ```
 
+WASI Preview 1 core commands and Preview 2 component commands are supported.
+Both use explicit `wasi_command` jobs with arguments, stdin, stdout, stderr,
+exit codes and execution limits. The primary way data is input and outputted is using stdin and stdout. The following example shows how to compile a WASI module and how to upload and run it.
+
+```cpp
+#include <cctype>
+#include <cstdio>
+
+int main() {
+    int count = 0;
+    for (int c; (c = std::getchar()) != EOF; ++count) {
+        std::putchar(std::toupper(c));
+    }
+    std::fflush(stdout);
+    return 0;
+}
+```
+
+```bash
+"$WASI_SDK/bin/clang++" --target=wasm32-wasip1 -O2 \
+    upper.cpp -o upper.wasm
+curl --data-binary @upper.wasm http://127.0.0.1:42069/modules
+echo hello > input.txt
+curl --data-binary @input.txt http://127.0.0.1:42069/blobs
+curl -H 'Content-Type: application/json' \
+    -d '{"execution":{"kind":"wasi_command","wasi_version":"preview1",
+         "module_hash":"HASH","args":[],
+         "stdin":{"blob_id":"INPUT_ID","size":6}}}' \
+    http://127.0.0.1:42069/jobs
+curl http://127.0.0.1:42069/jobs/JOB_ID
+curl -o output.txt http://127.0.0.1:42069/blobs/OUTPUT_ID
+```
+
 ### Browser provider
 
 Build the provider before starting the broker:
 
 ```bash
 cd apps/provider/web
+npm i (for installing dependencies)
 npm ci
 npm run build
 cd ../../..
@@ -50,14 +84,18 @@ The browser registers with `supports_wasm: true` and
 workload support by default. The browser polls once per second, executes
 one assignment at a time, and retries result delivery before claiming more
 work. **Stop after current job** finishes execution and result delivery.
-Keep the page open until it reports **Stopped**; the broker does not yet
-reclaim assignments when a tab disappears. Browser background throttling
+Keep the page open until it reports **Stopped**. If a tab disappears, the
+broker retries its work after the lease expires. Browser background throttling
 can also delay execution and polling.
 
-Uploaded modules must be standalone WebAssembly (for Rust, use
-`wasm32-unknown-unknown`) with no host imports. Calls use `rpc.function`
-and numeric `rpc.arguments`; supported values are i32/f32/f64, with a
-single finite numeric result or no result (`null`). WASI, i64, GPU execution,
+Numeric RPC uses standalone, import-free WebAssembly (for Rust, use
+`wasm32-unknown-unknown`). Jobs use `execution.kind: "numeric_rpc"`,
+`execution.module_hash` and `execution.rpc`; supported values are i32/f32/f64,
+with a single finite numeric result or no result (`null`). WASI commands use
+`execution.kind: "wasi_command"` and `wasi_version: "preview1"` for core modules
+exporting `_start`, or `"preview2"` for components exporting `wasi:cli/run`.
+Preview 1 browser hosting supplies arguments, stdin, stdout, stderr and exits;
+unsupported WASI functions return `ENOSYS`. Native hosting uses Wasmtime WASI. i64, GPU execution,
 and built-in workloads are not supported by this provider. Each call gets
 a fresh instance. Compiled modules are cached (up to 16), and a worker is
 terminated after a 30-second execution timeout.
@@ -82,14 +120,16 @@ Use the returned `hash` to submit the call:
 
 ```bash
 curl -H 'Content-Type: application/json' \
-    -d '{"module_hash":"HASH",
-         "rpc":{"function":"add","arguments":[2,3]},
-         "parameters":{}}' \
+    -d '{"execution":{"kind":"numeric_rpc","module_hash":"HASH",
+         "rpc":{"function":"add","arguments":[2,3]}}}' \
     http://127.0.0.1:42069/jobs
 curl http://127.0.0.1:42069/jobs/JOB_ID
 ```
 
-The completed job has `result: 5`.
+The completed job has `outcome: {"kind":"value","value":5}`.
+Both providers report `computation_seconds` for the entry-point call, excluding
+compilation, initialization and transfer time. The browser preserves its worker
+identity on reload and checks for duplicated-tab identities before registering.
 
 ### Start N providers with Python
 

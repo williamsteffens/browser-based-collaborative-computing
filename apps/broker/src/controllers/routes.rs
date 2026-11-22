@@ -1,4 +1,4 @@
-use super::{client, providers};
+use super::{blobs, client, providers};
 use crate::services::ServiceError;
 use crate::state::AppState;
 use axum::{Router, routing::get};
@@ -8,6 +8,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .merge(client::router())
+        .merge(blobs::router())
         .merge(providers::router())
 }
 
@@ -30,6 +31,10 @@ pub(super) fn service_error(
         ServiceError::Conflict => (
             StatusCode::CONFLICT,
             "unknown or mismatched assignment".into(),
+        ),
+        ServiceError::Internal => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "broker persistence failed".into(),
         ),
     }
 }

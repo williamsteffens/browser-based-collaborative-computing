@@ -1,8 +1,9 @@
 mod cli;
 
-use broker::{server, state::AppState};
+use broker::{database::Database, server, state::AppState};
 use clap::Parser;
 use cli::{Cli, Command};
+use std::io::{self, IsTerminal};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -20,6 +21,36 @@ async fn main() -> anyhow::Result<()> {
         } => (host, port, transport, tracing::Level::DEBUG),
     };
 
+    let (color, reset) = if io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+    {
+        ("\x1b[1;96m", "\x1b[0m")
+    } else {
+        ("", "")
+    };
+
+    println!(
+        r"{color}
+ ███████████  ███████████    █████████    █████████                            
+░░███░░░░░███░░███░░░░░███  ███░░░░░███  ███░░░░░███                           
+ ░███    ░███ ░███    ░███ ███     ░░░  ███     ░░░                            
+ ░██████████  ░██████████ ░███         ░███                                    
+ ░███░░░░░███ ░███░░░░░███░███         ░███                                    
+ ░███    ░███ ░███    ░███░░███     ███░░███     ███                           
+ ███████████  ███████████  ░░█████████  ░░█████████                            
+░░░░░░░░░░░  ░░░░░░░░░░░    ░░░░░░░░░    ░░░░░░░░░                             
+                                                                               
+ ███████████  ███████████      ███████    █████   ████ ██████████ ███████████  
+░░███░░░░░███░░███░░░░░███   ███░░░░░███ ░░███   ███░ ░░███░░░░░█░░███░░░░░███ 
+ ░███    ░███ ░███    ░███  ███     ░░███ ░███  ███    ░███    ░  ░███    ░███ 
+ ░██████████  ░██████████  ░███      ░███ ░███████     ░██████    ░██████████  
+ ░███░░░░░███ ░███░░░░░███ ░███      ░███ ░███░░███    ░███░░     ░███░░░░░███ 
+ ░███    ░███ ░███    ░███ ░░███     ███  ░███ ░░███   ░███     █ ░███    ░███ 
+ ███████████  █████   █████ ░░░███████░   █████ ░░████ ██████████ █████   █████
+░░░░░░░░░░░  ░░░░░   ░░░░░    ░░░░░░░    ░░░░░   ░░░░ ░░░░░░░░░░ ░░░░░   ░░░░░ 
+{reset}",
+    );
+
     // Keep dependency logs quiet while enabling the broker's own debug events.
     let filter = tracing_subscriber::filter::Targets::new()
         .with_default(tracing::Level::WARN)
@@ -34,5 +65,14 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::debug!("debug activity logging enabled");
 
-    server::run((host, port).into(), AppState::default(), transport).await
+    let state = match std::env::var("DATABASE_URL") {
+        Ok(database_url) => {
+            let database = Database::connect(&database_url).await?;
+            AppState::with_database(database).await?
+        }
+        Err(std::env::VarError::NotPresent) => AppState::default(),
+        Err(error) => return Err(error.into()),
+    };
+
+    server::run((host, port).into(), state, transport).await
 }

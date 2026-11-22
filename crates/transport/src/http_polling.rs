@@ -49,11 +49,29 @@ impl HttpPolling {
             .join(path)
             .map_err(|error| TransportError::Configuration(error.to_string()))
     }
-}
 
-#[async_trait]
-impl ProviderTransport for HttpPolling {
-    async fn verify_broker(&self) -> Result<(), TransportError> {
+    async fn download(&self, path: &str) -> Result<Vec<u8>, TransportError> {
+        let response = self
+            .client
+            .get(self.endpoint(path)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+
+        let response = check_response(response).await?;
+
+        response
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(protocol_error)
+    }
+
+    /// Checks GET /transports for this transport.
+    pub(crate) async fn verify_supports(
+        &self,
+        kind: TransportKind,
+    ) -> Result<(), TransportError> {
         let response = self
             .client
             .get(self.endpoint("transports")?)
@@ -65,14 +83,20 @@ impl ProviderTransport for HttpPolling {
 
         let info: TransportInfo =
             response.json().await.map_err(protocol_error)?;
-        if !info.supported.contains(&TransportKind::HttpPolling) {
-            return Err(TransportError::Unsupported(
-                "broker does not support the selected transport: http-polling"
-                    .into(),
-            ));
+        if !info.supported.contains(&kind) {
+            return Err(TransportError::Unsupported(format!(
+                "broker does not support the selected transport: {kind}"
+            )));
         }
 
         Ok(())
+    }
+}
+
+#[async_trait]
+impl ProviderTransport for HttpPolling {
+    async fn verify_broker(&self) -> Result<(), TransportError> {
+        self.verify_supports(TransportKind::HttpPolling).await
     }
 
     async fn register(
@@ -137,15 +161,21 @@ impl ProviderTransport for HttpPolling {
         Ok(())
     }
 
-    async fn fetch_blob(&self, blob: &BlobRef)
-        -> Result<Vec<u8>, TransportError>
-    {
-        let response = self.client.get(self.endpoint(
-            &format!("blobs/{}", blob.blob_id),
-        )?).send().await.map_err(connection_error)?;
+    async fn fetch_blob(
+        &self,
+        blob: &BlobRef,
+    ) -> Result<Vec<u8>, TransportError> {
+        let response = self
+            .client
+            .get(self.endpoint(&format!("blobs/{}", blob.blob_id))?)
+            .send()
+            .await
+            .map_err(connection_error)?;
         let mut response = check_response(response).await?;
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(protocol_error)? {
+        while let Some(chunk) =
+            response.chunk().await.map_err(protocol_error)?
+        {
             if (bytes.len() + chunk.len()) as u64 > blob.size {
                 return Err(TransportError::Protocol("oversized blob".into()));
             }
@@ -158,36 +188,34 @@ impl ProviderTransport for HttpPolling {
     }
 
     async fn upload_output(
-        &self, worker_id: Uuid, work_id: Uuid, stream: &str, bytes: Vec<u8>,
+        &self,
+        worker_id: Uuid,
+        work_id: Uuid,
+        stream: &str,
+        bytes: Vec<u8>,
     ) -> Result<BlobRef, TransportError> {
-        let path = format!(
-            "providers/{worker_id}/work/{work_id}/outputs/{stream}",
-        );
-        let response = self.client.post(self.endpoint(&path)?)
+        let path =
+            format!("providers/{worker_id}/work/{work_id}/outputs/{stream}",);
+        let response = self
+            .client
+            .post(self.endpoint(&path)?)
             .header("Content-Type", "application/octet-stream")
-            .body(bytes).send().await.map_err(connection_error)?;
-        check_response(response).await?.json().await.map_err(protocol_error)
+            .body(bytes)
+            .send()
+            .await
+            .map_err(connection_error)?;
+        check_response(response)
+            .await?
+            .json()
+            .await
+            .map_err(protocol_error)
     }
 
     async fn fetch_module(
         &self,
         hash: &str,
     ) -> Result<Vec<u8>, TransportError> {
-        let path = format!("modules/{hash}");
-        let response = self
-            .client
-            .get(self.endpoint(&path)?)
-            .send()
-            .await
-            .map_err(connection_error)?;
-
-        let response = check_response(response).await?;
-
-        response
-            .bytes()
-            .await
-            .map(|b| b.to_vec())
-            .map_err(protocol_error)
+        self.download(&format!("modules/{hash}")).await
     }
 }
 

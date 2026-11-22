@@ -7,8 +7,8 @@ export default defineConfig({
     server: {
         proxy: {
             "/providers": "http://127.0.0.1:42069",
-            "/blobs": "http://127.0.0.1:42069",
             "/modules": "http://127.0.0.1:42069",
+            "/blobs": "http://127.0.0.1:42069",
             "/results": "http://127.0.0.1:42069",
         },
     },

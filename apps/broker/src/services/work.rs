@@ -10,20 +10,39 @@ pub async fn claim(
     state: &AppState,
     worker_id: Uuid,
 ) -> Result<Option<WorkUnit>, ServiceError> {
-    let mut inner = state.inner.write().await;
-    let provider = inner
-        .providers
-        .get_mut(&worker_id)
-        .ok_or(ServiceError::NotFound)?;
-    provider.last_heartbeat = providers::now();
-    provider.status = WorkerStatus::Online;
-    let capabilities = provider.capabilities.clone();
-    tracing::debug!(%worker_id, "provider requesting work");
-    // Provider polling claims compatible work or returns its current assignment.
-    let Some(work) = inner.scheduler.assign(worker_id, &capabilities) else {
-        tracing::debug!(%worker_id, "no queued work available");
-        return Ok(None);
+    let work = {
+        let mut inner = state.inner.write().await;
+        let provider = inner
+            .providers
+            .get_mut(&worker_id)
+            .ok_or(ServiceError::NotFound)?;
+        provider.last_heartbeat = providers::now();
+        provider.status = WorkerStatus::Online;
+        let capabilities = provider.capabilities.clone();
+        let blocked_jobs = inner.reaping_jobs.clone();
+        tracing::debug!(%worker_id, "provider requesting work");
+        let Some(work) = inner.scheduler.assign_excluding(
+            worker_id,
+            &capabilities,
+            &blocked_jobs,
+        ) else {
+            tracing::debug!(%worker_id, "no queued work available");
+            return Ok(None);
+        };
+        if !inner.pending_work.insert(work.id) {
+            return Ok(None);
+        }
+        work
     };
+
+    if let Err(error) = state.storage.assign_work(&work).await {
+        state.inner.write().await.pending_work.remove(&work.id);
+        tracing::error!(%error, work_id = %work.id, "failed to persist work assignment");
+        return Err(ServiceError::Internal);
+    }
+
+    let mut inner = state.inner.write().await;
+    inner.pending_work.remove(&work.id);
     if let Some(timing) = inner.job_timings.get_mut(&work.job_id) {
         let elapsed = timing.accepted_at.elapsed().as_secs_f64();
         timing.scheduling_latency_seconds.get_or_insert(elapsed);
@@ -39,106 +58,211 @@ pub async fn complete(
     state: &AppState,
     result: WorkResult,
 ) -> Result<(), ServiceError> {
-    if result.output.computation_seconds.is_some_and(|seconds| {
-        !seconds.is_finite() || seconds < 0.0
-    }) {
+    if result
+        .output
+        .computation_seconds
+        .is_some_and(|seconds| !seconds.is_finite() || seconds < 0.0)
+    {
         return Err(ServiceError::InvalidRequest("invalid computation time"));
     }
-    let mut inner = state.inner.write().await;
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
-    let assignment = inner.scheduler.assignment(result.work_id, result.worker_id)
-        .ok_or(ServiceError::Conflict)?.clone();
-    if matches!(assignment.execution, protocol::Execution::WasiCommand { .. })
-        && matches!(result.output.outcome, protocol::Outcome::Value { .. })
-    {
-        return Err(ServiceError::InvalidRequest("expected command outcome"));
-    }
-    if let protocol::Outcome::Exited { stdout, stderr, .. } =
-        &result.output.outcome
-    {
-        if !matches!(assignment.execution, protocol::Execution::WasiCommand { .. }) {
-            return Err(ServiceError::InvalidRequest("unexpected command result"));
-        }
-        for (blob, limit) in [(stdout, assignment.limits.stdout_bytes),
-            (stderr, assignment.limits.stderr_bytes)]
+    let (work, status, task_status) = {
+        let mut inner = state.inner.write().await;
+        let work = inner
+            .scheduler
+            .assignment(result.work_id, result.worker_id, job_id)
+            .ok_or(ServiceError::Conflict)?;
+        let command =
+            matches!(work.execution, protocol::Execution::WasiCommand { .. });
+        if command
+            && matches!(result.output.outcome, protocol::Outcome::Value { .. })
         {
-            if blob.size > limit || !inner.output_blobs.contains(&(
-                result.work_id, result.worker_id, blob.blob_id.clone(),
-            )) || inner.blobs.get(&blob.blob_id)
-                .is_none_or(|bytes| bytes.len() as u64 != blob.size)
-            {
-                return Err(ServiceError::InvalidRequest("invalid output blob"));
+            return Err(ServiceError::InvalidRequest(
+                "expected command outcome",
+            ));
+        }
+        if let protocol::Outcome::Exited { stdout, stderr, .. } =
+            &result.output.outcome
+        {
+            if !command {
+                return Err(ServiceError::InvalidRequest(
+                    "unexpected command result",
+                ));
+            }
+            for (blob, limit) in [
+                (stdout, work.limits.stdout_bytes),
+                (stderr, work.limits.stderr_bytes),
+            ] {
+                if blob.size > limit
+                    || !inner.output_blobs.contains(&(
+                        result.work_id,
+                        result.worker_id,
+                        blob.blob_id.clone(),
+                    ))
+                    || inner
+                        .blobs
+                        .get(&blob.blob_id)
+                        .is_none_or(|bytes| bytes.len() as u64 != blob.size)
+                {
+                    return Err(ServiceError::InvalidRequest(
+                        "invalid output blob",
+                    ));
+                }
             }
         }
+        if !inner.pending_work.insert(work.id) {
+            return Err(ServiceError::Conflict);
+        }
+        let exhausts_attempts = inner.scheduler.will_exhaust(&work);
+        let (status, task_status) = if result.output.outcome.successful() {
+            (JobStatus::Completed(result.output.clone()), "completed")
+        } else if !result.output.outcome.retryable() || exhausts_attempts {
+            (JobStatus::Failed(result.output.clone()), "failed")
+        } else {
+            (JobStatus::Queued, "queued")
+        };
+        (work, status, task_status)
+    };
+
+    if let Err(error) = state
+        .storage
+        .save_result(
+            &work,
+            result.worker_id,
+            &result.output,
+            &status,
+            task_status,
+        )
+        .await
+    {
+        state.inner.write().await.pending_work.remove(&work.id);
+        tracing::error!(%error, work_id = %result.work_id, "failed to persist work result");
+        return Err(ServiceError::Internal);
     }
+
+    let mut inner = state.inner.write().await;
+    inner.pending_work.remove(&work.id);
     if !result.output.outcome.retryable() {
-        // Accept results only from the worker holding the unexpired assignment.
         inner
             .scheduler
-            .complete(result.work_id, result.worker_id, job_id)
+            .complete_validated(result.work_id, result.worker_id, job_id)
             .ok_or(ServiceError::Conflict)?;
-        tracing::info!(%job_id, worker_id = %result.worker_id, "job execution finished");
-        let status = if result.output.outcome.successful() {
-            JobStatus::Completed(result.output)
-        } else {
-            JobStatus::Failed(result.output)
-        };
-        inner.jobs.insert(job_id, status);
-        inner.output_blobs.retain(|(id, _, _)| *id != result.work_id);
+        tracing::info!(%job_id, worker_id = %result.worker_id, "job completed");
     } else {
-        // Failed results are retried until the scheduler's attempt limit is reached.
-        match inner
+        let disposition = inner
             .scheduler
-            .fail(result.work_id, result.worker_id, job_id)
-            .ok_or(ServiceError::Conflict)?
-        {
-            scheduler::FailureDisposition::Retrying(work) => {
+            .fail_validated(result.work_id, result.worker_id, job_id)
+            .ok_or(ServiceError::Conflict)?;
+        match disposition {
+            scheduler::FailureDisposition::Retrying(ref work) => {
                 tracing::warn!(%job_id, worker_id = %result.worker_id,
                     attempt = work.attempts, "provider failed; work requeued");
-                inner.jobs.insert(job_id, JobStatus::Queued);
             }
             scheduler::FailureDisposition::Exhausted(_) => {
                 tracing::warn!(%job_id, worker_id = %result.worker_id,
                     "job failed after exhausting attempts");
-                inner.jobs.insert(job_id, JobStatus::Failed(result.output));
             }
         }
+    }
+    inner
+        .output_blobs
+        .retain(|(id, _, _)| *id != result.work_id);
+    inner.jobs.insert(job_id, status);
+    Ok(())
+}
+
+pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
+    let reaped = {
+        let mut inner = state.inner.write().await;
+        let pending_work = inner.pending_work.clone();
+        let reaped = inner.scheduler.reap_expired_excluding(&pending_work);
+        for work in reaped.retried.iter().chain(reaped.exhausted.iter()) {
+            inner.reaping_jobs.insert(work.job_id);
+        }
+        for work in &reaped.retried {
+            tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
+                "work lease expired; requeued");
+            inner.jobs.insert(work.job_id, JobStatus::Queued);
+        }
+        for work in &reaped.exhausted {
+            tracing::error!(job_id = %work.job_id, attempts = work.attempts,
+                "work lease expired; job exhausted its attempts");
+            let status = JobStatus::Failed(JobResult {
+                job_id: work.job_id,
+                computation_seconds: None,
+                outcome: protocol::Outcome::HostError {
+                    message: format!(
+                        "lease expired after {} attempts",
+                        work.attempts
+                    ),
+                    retryable: false,
+                },
+            });
+            inner.jobs.insert(work.job_id, status);
+        }
+
+        let now = providers::now();
+        for provider in inner.providers.values_mut() {
+            if now.saturating_sub(provider.last_heartbeat) > 20
+                && !matches!(provider.status, WorkerStatus::Offline)
+            {
+                tracing::warn!(worker_id = %provider.worker_id, "provider timed out");
+                provider.status = WorkerStatus::Offline;
+            }
+        }
+        reaped
+    };
+
+    let blocked_jobs: Vec<_> = reaped
+        .retried
+        .iter()
+        .chain(reaped.exhausted.iter())
+        .map(|work| work.job_id)
+        .collect();
+    for work in reaped.retried {
+        if let Err(error) = state
+            .storage
+            .save_reaped_work(&work, &JobStatus::Queued, "queued")
+            .await
+        {
+            clear_reaping_jobs(state, &blocked_jobs).await;
+            tracing::error!(%error, job_id = %work.job_id, "failed to persist requeued task");
+            return Err(ServiceError::Internal);
+        }
+        state.inner.write().await.reaping_jobs.remove(&work.job_id);
+    }
+    for work in reaped.exhausted {
+        let status = JobStatus::Failed(JobResult {
+            job_id: work.job_id,
+            computation_seconds: None,
+            outcome: protocol::Outcome::HostError {
+                message: format!(
+                    "lease expired after {} attempts",
+                    work.attempts
+                ),
+                retryable: false,
+            },
+        });
+        if let Err(error) = state
+            .storage
+            .save_reaped_work(&work, &status, "failed")
+            .await
+        {
+            clear_reaping_jobs(state, &blocked_jobs).await;
+            tracing::error!(%error, job_id = %work.job_id, "failed to persist exhausted task");
+            return Err(ServiceError::Internal);
+        }
+        state.inner.write().await.reaping_jobs.remove(&work.job_id);
     }
     Ok(())
 }
 
-pub async fn reap_expired(state: &AppState) {
+async fn clear_reaping_jobs(state: &AppState, job_ids: &[Uuid]) {
     let mut inner = state.inner.write().await;
-    // Expired leases are retried or marked exhausted; the broker runs this periodically.
-    let reaped = inner.scheduler.reap_expired();
-    for work in reaped.retried {
-        tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
-            "work lease expired; requeued");
-        inner.jobs.insert(work.job_id, JobStatus::Queued);
-    }
-    for work in reaped.exhausted {
-        tracing::error!(job_id = %work.job_id, attempts = work.attempts,
-            "work lease expired; job exhausted its attempts");
-        inner.jobs.insert(
-            work.job_id,
-            JobStatus::Failed(JobResult {
-                job_id: work.job_id,
-                computation_seconds: None,
-                outcome: protocol::Outcome::HostError {
-                    message: format!("lease expired after {} attempts", work.attempts),
-                    retryable: false,
-                },
-            }),
-        );
-    }
-
-    let now = providers::now();
-    for provider in inner.providers.values_mut() {
-        if now.saturating_sub(provider.last_heartbeat) > 20 {
-            provider.status = WorkerStatus::Offline;
-        }
+    for job_id in job_ids {
+        inner.reaping_jobs.remove(job_id);
     }
 }
 
@@ -186,7 +310,8 @@ mod tests {
                 job_id: work.job_id,
                 computation_seconds: None,
                 outcome: protocol::Outcome::HostError {
-                    message: "test failure".into(), retryable: true,
+                    message: "test failure".into(),
+                    retryable: true,
                 },
             },
         }
@@ -233,6 +358,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn terminal_outcomes_are_not_retried() {
+        use protocol::Outcome;
+        for outcome in [
+            Outcome::TimedOut,
+            Outcome::Trapped {
+                message: "trap".into(),
+            },
+            Outcome::ResourceLimit {
+                message: "limit".into(),
+            },
+            Outcome::HostError {
+                message: "permanent".into(),
+                retryable: false,
+            },
+        ] {
+            let state = AppState::default();
+            let worker = registered_worker(&state).await;
+            let job_id = Uuid::new_v4();
+            state.inner.write().await.scheduler.submit(work(job_id));
+            let assigned = claim(&state, worker).await.unwrap().unwrap();
+            let mut result = failed_result(worker, &assigned);
+            result.output.outcome = outcome;
+            complete(&state, result).await.unwrap();
+            assert!(matches!(
+                super::super::job::get(&state, job_id).await,
+                Some(JobStatus::Failed(_)),
+            ));
+            assert!(claim(&state, worker).await.unwrap().is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_result_for_a_different_job() {
+        let state = AppState::default();
+        let worker = registered_worker(&state).await;
+        state
+            .inner
+            .write()
+            .await
+            .scheduler
+            .submit(work(Uuid::new_v4()));
+        let assigned = claim(&state, worker).await.unwrap().unwrap();
+        let mut result = failed_result(worker, &assigned);
+        result.output.job_id = Uuid::new_v4();
+        assert!(matches!(
+            complete(&state, result).await,
+            Err(ServiceError::Conflict),
+        ));
+        assert_eq!(
+            claim(&state, worker).await.unwrap().unwrap().id,
+            assigned.id
+        );
+    }
+
+    #[tokio::test]
     async fn reaper_fails_work_after_the_attempt_limit() {
         let state = AppState::default();
         let worker_id = registered_worker(&state).await;
@@ -246,7 +426,7 @@ mod tests {
         }
 
         claim(&state, worker_id).await.unwrap().unwrap();
-        reap_expired(&state).await;
+        reap_expired(&state).await.unwrap();
 
         assert!(matches!(
             super::super::job::get(&state, job_id).await,

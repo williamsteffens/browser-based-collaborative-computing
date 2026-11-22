@@ -1,4 +1,4 @@
-FROM rust:1.99.0-bookworm AS source
+FROM rust:1.100.0-bookworm AS source
 
 WORKDIR /build
 COPY . .

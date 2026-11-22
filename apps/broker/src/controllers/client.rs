@@ -1,7 +1,7 @@
 //! HTTP endpoints for job submission and WASM module storage.
 
 use crate::{
-    services::{blobs, job, modules},
+    services::{ServiceError, blobs, job, modules},
     state::AppState,
 };
 use axum::{
@@ -24,15 +24,10 @@ pub fn router() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(modules::MAX_MODULE_SIZE)),
         )
         .route("/modules/{hash}", get(download_module))
-        .route("/blobs", post(upload_blob).layer(
-            DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE),
-        ))
-        .route("/blobs/{id}", get(download_blob))
         .route(
             "/providers/{worker}/work/{work}/outputs/{stream}",
-            post(upload_output).layer(
-                DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE),
-            ),
+            post(upload_output)
+                .layer(DefaultBodyLimit::max(blobs::MAX_BLOB_SIZE)),
         )
         .route("/jobs", post(submit_job))
         .route("/jobs/status", get(list_jobs))
@@ -85,31 +80,15 @@ async fn download_module(
     Path(hash): Path<String>,
 ) -> Response {
     match modules::get(&state, &hash).await {
-        Some(bytes) => {
+        Ok(Some(bytes)) => {
             ([(header::CONTENT_TYPE, "application/wasm")], bytes.to_vec())
                 .into_response()
         }
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-async fn upload_blob(
-    State(state): State<AppState>, bytes: Bytes,
-) -> Result<(StatusCode, Json<BlobRef>), (StatusCode, String)> {
-    blobs::store(&state, &bytes).await
-        .map(|blob| (StatusCode::CREATED, Json(blob)))
-        .map_err(super::routes::service_error)
-}
-
-async fn download_blob(
-    State(state): State<AppState>, Path(id): Path<String>,
-) -> Response {
-    match blobs::get(&state, &id).await {
-        Some(bytes) => (
-            [(header::CONTENT_TYPE, "application/octet-stream")],
-            bytes.to_vec(),
-        ).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(ServiceError::Internal) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Err(error) => super::routes::service_error(error).into_response(),
     }
 }
 
@@ -120,27 +99,36 @@ async fn upload_output(
 ) -> Result<(StatusCode, Json<BlobRef>), (StatusCode, String)> {
     let limit = {
         let inner = state.inner.read().await;
-        let assignment = inner.scheduler.assignment(work, worker)
-            .ok_or_else(|| super::routes::service_error(
-                crate::services::ServiceError::Conflict,
-            ))?;
+        let assignment = inner
+            .scheduler
+            .worker_assignment(work, worker)
+            .ok_or_else(|| {
+                super::routes::service_error(
+                    crate::services::ServiceError::Conflict,
+                )
+            })?;
         match stream.as_str() {
             "stdout" => assignment.limits.stdout_bytes,
             "stderr" => assignment.limits.stderr_bytes,
-            _ => return Err((StatusCode::BAD_REQUEST, "unknown stream".into())),
+            _ => {
+                return Err((StatusCode::BAD_REQUEST, "unknown stream".into()));
+            }
         }
     };
     if bytes.len() as u64 > limit {
         return Err((StatusCode::PAYLOAD_TOO_LARGE, "output limit".into()));
     }
-    let blob = blobs::store(&state, &bytes).await
+    let blob = blobs::store(&state, &bytes)
+        .await
         .map_err(super::routes::service_error)?;
     let mut inner = state.inner.write().await;
-    if inner.scheduler.assignment(work, worker).is_none() {
+    if inner.scheduler.worker_assignment(work, worker).is_none() {
         return Err(super::routes::service_error(
             crate::services::ServiceError::Conflict,
         ));
     }
-    inner.output_blobs.insert((work, worker, blob.blob_id.clone()));
+    inner
+        .output_blobs
+        .insert((work, worker, blob.blob_id.clone()));
     Ok((StatusCode::CREATED, Json(blob)))
 }

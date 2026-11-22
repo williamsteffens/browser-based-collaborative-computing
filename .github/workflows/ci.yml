@@ -25,7 +25,7 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
             - uses: actions-rust-lang/setup-rust-toolchain@v2
               with:
                   components: rustfmt, clippy
@@ -39,7 +39,7 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 25
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
             - uses: actions-rust-lang/setup-rust-toolchain@v2
             # GPU execution needs the separate, manually triggered GPU runner.
             - run: cargo test --workspace --locked -- --skip gpu_
@@ -58,7 +58,7 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 30
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
             - run: docker build --tag bbcc-broker:ci .
             - name: Check broker and provider containers
               shell: bash

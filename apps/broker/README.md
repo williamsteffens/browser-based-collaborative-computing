@@ -41,6 +41,27 @@ Both subcommands accept these optional flags:
 | `--port <PORT>`           | `42069`        | Port to listen on.     |
 | `--transport <TRANSPORT>` | `http-polling` | Transport to use.      |
 
+## PostgreSQL persistence
+
+Set `DATABASE_URL` to enable PostgreSQL storage. Without it, the broker keeps using in-memory state for local development and tests.
+The broker expects the Flyway schema to be applied before startup; it does not run schema migrations itself.
+
+The default Docker Compose stack starts PostgreSQL, applies migrations from `apps/broker/db/migration` with Flyway, and then starts the broker:
+
+```bash
+docker compose up --build
+```
+
+Compose persists database files in the `postgres-data` volume.
+Its development defaults are database/user/password `bbcc`; override `BROKER_DB_NAME`, `BROKER_DB_USER`, and `BROKER_DB_PASSWORD` together when changing them.
+These defaults are for development only.
+If running the broker outside Compose, apply migrations with Flyway and set a PostgreSQL connection URL.
+
+Jobs, queued/running tasks, execution results, and WASM modules are stored in PostgreSQL.
+Queued work survives restarts; assignments interrupted by a broker restart are requeued and may execute again.
+Provider registrations and heartbeats remain in memory.
+The scheduler is currently process-local, so run one broker instance per database.
+
 For example, enable detailed logs and use a custom port:
 
 ```bash
@@ -54,92 +75,85 @@ cargo run -p broker -- --help
 cargo run -p broker -- start --help
 ```
 
-## API Endpoints Exposed by the Broker
+## API
 
-| Method | Endpoint                    | Description                                                                                                                                      |
-| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| GET    | `/`                         | Serves the browser provider website.                                                                                                             |
-| GET    | `/client/`                  | Serves the client website for submitting and monitoring jobs.                                                                                    |
-| GET    | `/health`                   | Returns `ok` to indicate the broker is reachable.                                                                                                |
-| GET    | `/status`                   | Returns counts of jobs, registered workers, and queued work units.                                                                               |
-| GET    | `/status/jobs`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
-| GET    | `/providers/status`         | Lists registered providers, their capabilities, status, and last heartbeat.                                                                      |
-| POST   | `/jobs`                     | Accepts JSON jobs or multipart WASM upload-and-call requests; returns the job with a generated ID.                                               |
-| GET    | `/jobs/status`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
-| GET    | `/jobs/{id}`                | Returns a job's status and its result when available; returns HTTP 404 for an unknown job.                                                       |
-| POST   | `/modules`                  | Uploads raw WASM bytes and returns their SHA-256 hash and size.                                                                                  |
-| GET    | `/modules/{hash}`           | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash.                                                           |
-| POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities.                                                                                   |
-| POST   | `/providers/{id}/heartbeat` | Marks the provider online, updates its heartbeat, and renews its active work lease; returns HTTP 404 for an unknown provider.                    |
-| GET    | `/providers/{id}/work`      | Assigns the oldest queued work unit compatible with the provider, or returns `null` if no work can be assigned.                                  |
-| POST   | `/results`                  | Accepts a result containing `worker_id`, `work_id`, `job_id`, `success`, and `result`; returns HTTP 409 for an expired or mismatched assignment. |
-| GET    | `/ws`                       | Placeholder endpoint; WebSocket communication is not implemented.                                                                                |
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Broker health. |
+| GET | `/transports` | Supported provider transports. |
+| GET | `/provider/` | Built browser provider. |
+| POST | `/jobs` | Submit a JSON job with `execution` and optional `limits`. |
+| GET | `/jobs/status` | All job statuses. |
+| GET | `/jobs/{id}` | Job status and typed outcome. |
+| POST | `/modules` | Store core WASM or component bytes; return hash and size. |
+| GET | `/modules/{hash}` | Download a stored module. |
+| POST | `/blobs` | Store up to 64 MiB; return `BlobRef { blob_id, size }`. |
+| GET | `/blobs/{id}` | Download raw blob bytes. |
+| POST | `/providers/register` | Register identity and capabilities. |
+| POST | `/providers/{id}/heartbeat` | Renew active work leases. |
+| GET | `/providers/{id}/work` | Claim compatible work. |
+| POST | `/providers/{worker}/work/{work}/outputs/{stream}` | Upload assignment-owned stdout or stderr. |
+| POST | `/results` | Submit an assignment result. |
+| GET | `/ws` | WebSocket provider connection when enabled. |
 
-## Serving the browser provider
+Use `--transport websocket` to enable WebSockets alongside HTTP polling.
+Modules and blobs transfer over HTTP for both transports.
 
-Build the browser app, then start the broker from the repository root:
+Jobs use the explicit execution protocol:
+
+```json
+{
+    "execution": {
+        "kind": "numeric_rpc",
+        "module_hash": "HASH",
+        "rpc": {"function": "add", "arguments": [10, 23]}
+    }
+}
+```
+
+Other kinds are `builtin` and `wasi_command`. Commands declare `wasi_version`
+as `preview1` or `preview2`, optional `args`, and optional `stdin` as a BlobRef.
+Results include `worker_id`, `work_id`, `job_id`, a typed `outcome`, and optional
+`computation_seconds`. Legacy job and result fields are not the merged API.
+
+Successful values and exit code 0 complete a job. Nonzero exits, traps,
+timeouts, resource limits and nonretryable host errors fail it permanently.
+Only host errors marked `retryable: true` and expired assignments are retried,
+up to three attempts. Every assignment gets a new work ID; expired or mismatched
+results return HTTP 409. Heartbeats renew leases while providers execute.
+
+`computation_seconds` measures the guest entry point, excluding compilation,
+initialization and transfers. `GET /jobs/{id}` includes
+`x-scheduling-latency-seconds` after the first assignment; retries preserve it.
+Scheduling timing is process-local and is not restored after broker restarts.
+
+## Persistent blob upload and download
+
+```bash
+curl --fail-with-body http://localhost:42069/blobs --data-binary @input.bin
+curl --fail -o output.bin http://localhost:42069/blobs/BLOB_ID
+```
+
+Uploads return `blob_id` (SHA-256) and `size` in bytes. Repeated uploads of the
+same content reuse the ID. With `DATABASE_URL`, bytes are stored in PostgreSQL;
+otherwise they remain in memory. The in-process blob cache is capped at 512 MiB.
+Apply all migrations, including V4 which converts blob IDs to text.
+
+Command outputs must use the assignment-scoped upload endpoint. The broker
+checks the worker, live lease, stream limit and output ownership before accepting
+an `exited` result. Arbitrary uploaded blobs cannot be substituted for outputs.
+
+## Browser provider
 
 ```bash
 cd apps/provider/web
 npm ci
+npm test
 npm run build
 cd ../../..
-cargo run -p broker start --port 42069
+cargo run -p broker -- start
 ```
 
-Open <http://localhost:42069/> and click Start. The broker serves the built website
-and its worker assets alongside the API. The browser uses the same origin for API
-requests, so it follows the broker's hostname and port automatically.
-
-The default asset directory is `apps/provider/web/dist`. Set `BROKER_WEB_ROOT` to
-another directory when deploying the broker with a separately built website.
-Rebuild the browser app after frontend changes. Missing files return HTTP 404;
-API routes keep their existing behavior. The API can still run without a frontend build.
-
-For frontend development, `npm run dev` serves Vite on port 5173 and proxies API
-requests to the broker at `http://localhost:42069`.
-
-## Client website and worker recovery
-
-The client website is served at `/client/`; its source is in `apps/client/web`.
-Use `BROKER_CLIENT_ROOT` to change the directory. It submits built-in jobs and WASM
-calls and polls job and worker status. `GET /status/workers` lists registered
-workers, including their online/offline status.
-
-The broker reaps expired work leases and checks provider liveness every second.
-After 20 seconds without a heartbeat a provider becomes offline. Work has a
-30-second lease, renewed by provider heartbeats. The native provider sends a
-heartbeat every 10 seconds while executing work; providers that stop renewing
-their lease have their work retried. Explicit execution failures are retried too.
-After three attempts, the job is marked failed. Providers become online again
-when they heartbeat and re-register if the broker has restarted.
-
-`POST /results` now requires `worker_id` and `work_id` alongside the existing
-`job_id`, `success`, and `result` fields. `work_id` is the assigned work unit's
-`id`, which changes on every assignment. Results from an expired assignment
-receive HTTP 409 and cannot overwrite a newer result. Providers retry network
-failures during polling and result submission. Recovery provides at-least-once
-execution; modules should tolerate being run again. Broker state remains in memory.
-
-## Upload and call a WASM module in one request
-
-`POST /jobs` accepts either JSON (`application/json`) or a multipart form
-(`multipart/form-data`). JSON submissions keep their existing format. Multipart
-submissions require `wasm` (binary bytes) and `rpc` (JSON with a nonempty function
-name and numeric arguments). An optional `parameters` field contains JSON and
-defaults to `{}`. Unknown or duplicate fields, invalid JSON, and invalid WASM
-headers return HTTP 400. The default body limit is 2 MiB, including form overhead;
-oversized requests return HTTP 413. Invalid forms do not store modules or create jobs.
-
-```bash
-curl --fail-with-body http://localhost:42069/jobs \
-  -F 'wasm=@apps/client/examples/wasm-add/add.wasm;type=application/wasm' \
-  -F 'rpc={"function":"add","arguments":[10,23]}'
-```
-
-The broker calculates the module hash and returns the job, including `id` and
-`module_hash`. Retrieve the result with `GET /jobs/{id}`. A browser provider must
-be running to execute the call. The client website uses this combined request
-for WASM submissions. Separate `/modules` uploads remain available for reuse.
-This endpoint uses the existing numeric RPC ABI; string/JSON memory arguments
-and an `input` form field are not supported.
+Open <http://localhost:42069/provider/>. Set `BROKER_PROVIDER_ROOT` to override
+the built asset directory. Vite development proxies API requests to port 42069.
+Browser identity survives reload; duplicated tabs check for identity collisions.

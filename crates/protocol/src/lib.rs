@@ -3,7 +3,9 @@
 //! Types are grouped by responsibility and re-exported here for convenience.
 
 pub mod execution;
-pub use execution::{BlobRef, Execution, ExecutionLimits, Outcome, WasiVersion};
+pub use execution::{
+    BlobRef, Execution, ExecutionLimits, Outcome, WasiVersion,
+};
 
 pub mod backend;
 pub mod job;

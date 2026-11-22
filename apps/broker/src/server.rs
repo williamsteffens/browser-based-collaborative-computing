@@ -26,16 +26,23 @@ pub fn router_for_transport(
                 .join("../provider/web/dist")
         });
 
-    let api = match kind {
-        transport::TransportKind::HttpPolling => controllers::routes::router(),
+    use transport::TransportKind::{HttpPolling, WebSocket};
+
+    let (api, supported) = match kind {
+        HttpPolling => (controllers::routes::router(), vec![HttpPolling]),
+        // /ws on top of the HTTP routes.
+        WebSocket => (
+            controllers::routes::router()
+                .merge(controllers::websocket::router()),
+            vec![HttpPolling, WebSocket],
+        ),
     };
 
     api.route(
         "/transports",
-        axum::routing::get(move || async move {
-            axum::Json(transport::TransportInfo {
-                supported: vec![kind],
-            })
+        axum::routing::get(move || {
+            let supported = supported.clone();
+            async move { axum::Json(transport::TransportInfo { supported }) }
         }),
     )
     .nest_service("/provider", tower_http::services::ServeDir::new(web_root))
@@ -84,7 +91,11 @@ pub async fn run(
             tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
             interval.tick().await;
-            crate::services::work::reap_expired(&reaper_state).await;
+            if let Err(error) =
+                crate::services::work::reap_expired(&reaper_state).await
+            {
+                tracing::error!(?error, "failed to reap expired work");
+            }
         }
     });
 

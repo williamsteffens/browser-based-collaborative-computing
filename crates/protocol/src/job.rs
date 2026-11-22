@@ -1,7 +1,7 @@
 //! Job submission, status, and results.
+use crate::{Execution, ExecutionLimits, Outcome};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use crate::{Execution, ExecutionLimits, Outcome};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {

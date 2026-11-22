@@ -1,7 +1,7 @@
 mod cli;
 mod compute;
-mod wasm_engine;
 mod wasi_engine;
+mod wasm_engine;
 
 use clap::Parser;
 use cli::Cli;
@@ -25,7 +25,10 @@ async fn main() -> anyhow::Result<()> {
         capabilities: protocol::Capabilities {
             supports_wasm: true,
             supports_builtins: true,
-            wasi_versions: vec![protocol::WasiVersion::Preview2],
+            wasi_versions: vec![
+                protocol::WasiVersion::Preview1,
+                protocol::WasiVersion::Preview2,
+            ],
             limits: protocol::ExecutionLimits::default(),
         },
     };
@@ -81,15 +84,17 @@ async fn main() -> anyhow::Result<()> {
                     println!("executing job {}", work.job_id);
                     let mut computation_seconds = None;
                     let execution = compute::execute(
-                        runtime.as_ref(), broker.as_ref(), &mut wasm_engine,
-                        &work, registration.worker_id,
+                        runtime.as_ref(),
+                        broker.as_ref(),
+                        &mut wasm_engine,
+                        &work,
+                        registration.worker_id,
                         &mut computation_seconds,
                     );
                     let outcome = {
                         tokio::pin!(execution);
-                        let mut heartbeat = tokio::time::interval(
-                            Duration::from_secs(5),
-                        );
+                        let mut heartbeat =
+                            tokio::time::interval(Duration::from_secs(5));
                         loop {
                             tokio::select! {
                                 result = &mut execution => {

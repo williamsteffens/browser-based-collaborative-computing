@@ -52,6 +52,15 @@ pub async fn heartbeat(
     Ok(())
 }
 
+/// Sets a provider to Offline when its connection closes.
+pub async fn disconnect(state: &AppState, worker_id: uuid::Uuid) {
+    let mut inner = state.inner.write().await;
+    if let Some(provider) = inner.providers.get_mut(&worker_id) {
+        provider.status = WorkerStatus::Offline;
+        tracing::info!(%worker_id, "provider disconnected");
+    }
+}
+
 pub(super) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

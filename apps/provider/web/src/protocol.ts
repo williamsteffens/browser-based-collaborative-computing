@@ -17,7 +17,7 @@ export type Execution = {
 } | {
     kind: "wasi_command";
     module_hash: string;
-    wasi_version: "preview2";
+    wasi_version: "preview1" | "preview2";
     args: string[];
     stdin: BlobRef | null;
 } | {

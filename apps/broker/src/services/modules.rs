@@ -1,4 +1,4 @@
-//! In-memory WASM binaries addressed by their SHA-256 hash.
+//! WASM binaries addressed by their SHA-256 hash.
 use super::ServiceError;
 use crate::state::AppState;
 use protocol::{WasmModule, wasm::WasmFormat};
@@ -19,12 +19,10 @@ pub async fn store(
     }
     // The execution runtime performs full compilation and import validation.
     let hash = hex::encode(Sha256::digest(bytes));
-    state
-        .inner
-        .write()
-        .await
-        .modules
-        .insert(hash.clone(), Arc::from(bytes));
+    if let Err(error) = state.store_module(&hash, bytes).await {
+        tracing::error!(%error, %hash, "failed to persist WASM module");
+        return Err(ServiceError::Internal);
+    }
     tracing::info!(%hash, size = bytes.len(), "WASM module stored");
     Ok(WasmModule {
         hash,
@@ -42,6 +40,12 @@ pub fn is_wasm_binary(bytes: &[u8]) -> bool {
         || bytes.starts_with(b"\0asm\x0d\0\x01\0")
 }
 
-pub async fn get(state: &AppState, hash: &str) -> Option<Arc<[u8]>> {
-    state.inner.read().await.modules.get(hash).cloned()
+pub async fn get(
+    state: &AppState,
+    hash: &str,
+) -> Result<Option<Arc<[u8]>>, ServiceError> {
+    state.get_module(hash).await.map_err(|error| {
+        tracing::error!(%error, %hash, "failed to load WASM module");
+        ServiceError::Internal
+    })
 }

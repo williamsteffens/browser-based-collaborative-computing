@@ -1,0 +1,1 @@
+ALTER TABLE blobs ALTER COLUMN id TYPE TEXT USING id::text;

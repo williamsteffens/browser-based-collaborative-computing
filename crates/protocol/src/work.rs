@@ -9,12 +9,14 @@ pub struct WorkUnit {
     pub job_id: Uuid,
     pub execution: Execution,
     pub limits: ExecutionLimits,
+    // Lease information
     pub assigned_worker: Option<Uuid>,
     pub lease_expires_at: Option<u64>,
     pub attempts: u32,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+/// Identifies the exact assignment that produced a result.
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkResult {
     pub worker_id: Uuid,
     pub work_id: Uuid,

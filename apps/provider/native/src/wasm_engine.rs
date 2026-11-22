@@ -96,9 +96,8 @@ impl WasmEngine {
                 }
             });
             // Instantiation can execute a start function, so it also needs the watchdog.
-            let result = invoke(
-                &mut store, module, rpc, &mut self.computation_seconds,
-            );
+            let result =
+                invoke(&mut store, module, rpc, &mut self.computation_seconds);
             drop(finished);
             result.map_err(|error| {
                 if matches!(error.downcast_ref::<Trap>(), Some(Trap::Interrupt))

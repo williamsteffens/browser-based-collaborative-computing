@@ -1,6 +1,6 @@
 //! Explicit execution contracts and bounded binary I/O.
-use serde::{Deserialize, Serialize};
 use crate::{RpcCall, Workload};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BlobRef {
@@ -11,6 +11,7 @@ pub struct BlobRef {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum WasiVersion {
+    Preview1,
     Preview2,
 }
 
@@ -67,24 +68,39 @@ impl Default for ExecutionLimits {
 
 impl ExecutionLimits {
     pub fn valid(&self) -> bool {
-        self.timeout_ms > 0 && self.timeout_ms <= 30_000
+        self.timeout_ms > 0
+            && self.timeout_ms <= 30_000
             && self.memory_bytes >= 65_536
             && self.memory_bytes <= 256 * 1024 * 1024
             && self.stdout_bytes > 0
             && self.stdout_bytes <= 64 * 1024 * 1024
-            && self.stderr_bytes > 0 && self.stderr_bytes <= 1024 * 1024
+            && self.stderr_bytes > 0
+            && self.stderr_bytes <= 1024 * 1024
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
-    Value { value: serde_json::Value },
-    Exited { exit_code: u32, stdout: BlobRef, stderr: BlobRef },
+    Value {
+        value: serde_json::Value,
+    },
+    Exited {
+        exit_code: u32,
+        stdout: BlobRef,
+        stderr: BlobRef,
+    },
     TimedOut,
-    ResourceLimit { message: String },
-    Trapped { message: String },
-    HostError { message: String, retryable: bool },
+    ResourceLimit {
+        message: String,
+    },
+    Trapped {
+        message: String,
+    },
+    HostError {
+        message: String,
+        retryable: bool,
+    },
 }
 
 impl Outcome {
@@ -93,6 +109,12 @@ impl Outcome {
     }
 
     pub fn retryable(&self) -> bool {
-        matches!(self, Self::HostError { retryable: true, .. })
+        matches!(
+            self,
+            Self::HostError {
+                retryable: true,
+                ..
+            }
+        )
     }
 }
