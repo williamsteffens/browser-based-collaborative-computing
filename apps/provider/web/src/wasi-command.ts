@@ -3,6 +3,7 @@ import { WASIShim } from "@bytecodealliance/preview2-shim/instantiation";
 import { createCli, ComponentExit } from "@bytecodealliance/preview2-shim/cli";
 import { Exit, WASI_MODULE, Wasi } from "./wasi";
 import { bound_memory } from "./wasm-memory";
+import { is_command_failure } from "./command-result";
 import type { BlobRef, Outcome, WorkUnit } from "./protocol";
 
 export class ResourceLimit extends Error {}
@@ -158,8 +159,13 @@ export async function execute_command(
                     record_time((performance.now() - started) / 1000);
                 }
             } catch (error) {
-                if (!(error instanceof ComponentExit)) throw error;
-                exit_code = error.code;
+                if (error instanceof ComponentExit) {
+                    exit_code = error.code;
+                } else if (is_command_failure(error)) {
+                    exit_code ||= 1;
+                } else {
+                    throw error;
+                }
             }
         } finally {
             URL.revokeObjectURL(url);

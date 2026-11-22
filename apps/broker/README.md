@@ -82,6 +82,8 @@ cargo run -p broker -- start --help
 | GET | `/health` | Broker health. |
 | GET | `/transports` | Supported provider transports. |
 | GET | `/provider/` | Built browser provider. |
+| POST | `/programs/{name}` | Upload WASM under a unique name; return its location. |
+| GET | `/programs/{name}` | Run with optional `Args` and `Stdin` headers; return stdout. |
 | POST | `/jobs` | Submit `module_hash`, optional `args`, `stdin`, and `limits`. |
 | GET | `/jobs/status` | All job statuses. |
 | GET | `/jobs/{id}` | Job status and typed outcome. |
@@ -98,6 +100,23 @@ cargo run -p broker -- start --help
 
 Use `--transport websocket` to enable WebSockets alongside HTTP polling.
 Modules and blobs transfer over HTTP for both transports.
+
+Named programs reference module hashes. Uploading an occupied name selects
+`name-1`, `name-2`, and so on without overwriting an existing program. Uploads
+return HTTP 201 with `name`, `module_hash`, `location`, and a `Location` header.
+Apply migration V5 before starting a PostgreSQL-backed broker to persist names.
+
+Program GET requests create jobs with default limits. `Args` accepts one
+literal argument or a JSON array of strings. `Stdin` supplies single-line text,
+stored as a blob internally without appending a newline; omitting it gives an
+empty input stream. Each header may appear once. Use `/jobs` for binary,
+multiline, or large input blobs. The broker waits up to
+30 seconds, returning raw stdout with HTTP 200 for exit code zero or HTTP 422
+for a nonzero exit. `Exit-Code` and `Stderr-Location` describe the exit and stderr.
+Other execution failures return HTTP 422 with a JSON result. Pending jobs return
+HTTP 202 with the submitted job. Execution responses include `Job-Id`, a job
+`Location`, and `Cache-Control: no-store`; poll that location instead of
+repeating the program GET. HEAD requests do not execute programs.
 
 Jobs execute uploaded WASI programs:
 

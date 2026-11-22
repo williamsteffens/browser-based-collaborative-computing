@@ -19,6 +19,20 @@ async function sourceModule(name) {
 
 const { Wasi, Exit, WASI_MODULE } = await sourceModule("wasi");
 const { resolve_worker_id } = await sourceModule("identity");
+const { is_command_failure } = await sourceModule("command-result");
+
+test("Preview 2 unit command errors are exits, while traps remain errors", () => {
+    const failure = new Error("undefined (see error.payload)");
+    Object.defineProperty(failure, "payload", { value: undefined });
+    assert.equal(is_command_failure(failure), true);
+    assert.equal(is_command_failure(new Error(failure.message)), false);
+    assert.equal(is_command_failure(new WebAssembly.RuntimeError("trap")), false);
+    assert.equal(is_command_failure({ payload: undefined }), false);
+    assert.equal(is_command_failure(null), false);
+    const other = new Error("different component error");
+    Object.defineProperty(other, "payload", { value: "failure" });
+    assert.equal(is_command_failure(other), false);
+});
 
 test("Preview 1 preserves binary streams, arguments and exits", () => {
     const stdout = [];

@@ -5,6 +5,65 @@ Preview 1 execution from core modules and Preview 2 execution from components.
 The runtime validates imports and the command entry point during execution.
 Clients do not specify an execution kind or WASI version.
 
+## Named programs
+
+Upload a WASI program under a name, then execute it with arguments:
+
+```bash
+curl --fail-with-body --data-binary \
+    @example-jobs/primes/c++/primes.wasm \
+    http://localhost:42069/programs/primes
+
+curl --fail-with-body http://localhost:42069/programs/primes \
+    -H 'Args: 1000000'
+```
+
+The upload returns HTTP 201 with a `Location` header and a JSON response:
+
+```json
+{
+    "message": "program created",
+    "name": "primes",
+    "module_hash": "MODULE_HASH",
+    "location": "/programs/primes"
+}
+```
+
+If the name is taken, the broker tries `primes-1`, `primes-2`, and so on.
+Use the returned location to run the uploaded program. Names reference existing
+module storage; identical modules retain the same content hash. Names may
+contain ASCII letters, digits, dots, underscores, and hyphens, must start with
+a letter or digit, and may be up to 100 characters before adding a suffix.
+Names persist with PostgreSQL; in-memory names disappear on broker restart.
+
+A plain `Args` header supplies one argument, including any spaces. For multiple
+arguments, use a JSON array. Omit the header to run without arguments:
+
+```bash
+curl http://localhost:42069/programs/hello -H 'Args: will'
+curl http://localhost:42069/programs/hello -H 'Args: ["will", "smith jones"]'
+```
+
+Use `Stdin` to supply a small, single-line text input. It can be combined with
+`Args`; the broker passes the text exactly as provided, without adding a newline:
+
+```bash
+curl --fail-with-body http://localhost:42069/programs/mandel \
+    -H 'Stdin: 800 800 1000' -o output.pgm
+```
+
+Each GET creates a new job and waits up to 30 seconds for completion. HTTP 200
+returns raw stdout; a nonzero exit returns HTTP 422 with stdout. `Exit-Code`
+reports the program exit code, and `Stderr-Location` points to stderr. Runtime
+failures return HTTP 422 with a JSON job result. Execution responses include
+`Job-Id` and a `Location` header pointing to `/jobs/JOB_ID`.
+
+If the wait expires, HTTP 202 returns the submitted job as JSON. Poll its job
+location to continue tracking it; repeating the program GET starts another job.
+A connected compatible provider is required for execution. Stdin is empty when
+the `Stdin` header is omitted. This shortcut uses default execution limits;
+use `/jobs` below for binary or multiline input, large inputs, or custom limits.
+
 ## Submit with curl
 
 Build the [add example](../../example-jobs/add/rust/README.md), then run from

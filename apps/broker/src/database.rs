@@ -13,6 +13,7 @@ pub struct LoadedState {
     pub jobs: HashMap<Uuid, JobStatus>,
     pub queued_work: Vec<WorkUnit>,
     pub modules: HashMap<String, Arc<[u8]>>,
+    pub programs: HashMap<String, String>,
 }
 
 impl Database {
@@ -99,10 +100,19 @@ impl Database {
         .map(|(hash, bytes)| (hash, Arc::from(bytes)))
         .collect();
 
+        let programs = sqlx::query_as::<_, (String, String)>(
+            "SELECT name, module_hash FROM programs",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect();
+
         Ok(LoadedState {
             jobs,
             queued_work,
             modules,
+            programs,
         })
     }
 
@@ -280,6 +290,34 @@ impl Database {
         .fetch_one(&self.pool)
         .await
         .context("failed to check whether WASM module exists")
+    }
+
+    pub async fn store_program(
+        &self,
+        name: &str,
+        hash: &str,
+    ) -> anyhow::Result<bool> {
+        let inserted = sqlx::query(
+            "INSERT INTO programs (name, module_hash) VALUES ($1, $2)
+             ON CONFLICT (name) DO NOTHING",
+        )
+        .bind(name)
+        .bind(hash)
+        .execute(&self.pool)
+        .await?;
+        Ok(inserted.rows_affected() == 1)
+    }
+
+    pub async fn get_program(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT module_hash FROM programs WHERE name = $1",
+        )
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     pub async fn store_blob(

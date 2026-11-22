@@ -22,6 +22,7 @@ impl AppState {
         let loaded = database.load_state().await?;
         let mut broker = BrokerState {
             modules: loaded.modules,
+            programs: loaded.programs,
             jobs: loaded.jobs,
             ..BrokerState::default()
         };
@@ -57,6 +58,45 @@ impl AppState {
             .modules
             .insert(hash.to_owned(), Arc::from(bytes));
         Ok(())
+    }
+
+    pub(crate) async fn store_program(
+        &self,
+        requested_name: &str,
+        hash: &str,
+    ) -> anyhow::Result<String> {
+        let mut inner = self.inner.write().await;
+        for suffix in 0_u64.. {
+            let name = if suffix == 0 {
+                requested_name.to_owned()
+            } else {
+                format!("{requested_name}-{suffix}")
+            };
+            if inner.programs.contains_key(&name) {
+                continue;
+            }
+            if let Storage::Postgres(database) = &self.storage
+                && !database.store_program(&name, hash).await?
+            {
+                continue;
+            }
+            inner.programs.insert(name.clone(), hash.to_owned());
+            return Ok(name);
+        }
+        anyhow::bail!("program name suffixes exhausted")
+    }
+
+    pub(crate) async fn get_program(
+        &self,
+        name: &str,
+    ) -> anyhow::Result<Option<String>> {
+        if let Some(hash) = self.inner.read().await.programs.get(name) {
+            return Ok(Some(hash.clone()));
+        }
+        match &self.storage {
+            Storage::InMemory => Ok(None),
+            Storage::Postgres(database) => database.get_program(name).await,
+        }
     }
 
     pub(crate) async fn module_exists(
@@ -216,6 +256,7 @@ pub(crate) struct BrokerState {
     pub blobs: HashMap<String, Arc<[u8]>>,
     pub output_blobs: std::collections::HashSet<(Uuid, Uuid, String)>,
     pub modules: HashMap<String, Arc<[u8]>>,
+    pub programs: HashMap<String, String>,
     pub jobs: HashMap<Uuid, JobStatus>,
     pub job_timings: HashMap<Uuid, JobTiming>,
     pub scheduler: Scheduler,

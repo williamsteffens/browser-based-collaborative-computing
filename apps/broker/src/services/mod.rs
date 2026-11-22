@@ -2,6 +2,7 @@ pub mod blobs;
 pub mod coordination;
 pub mod job;
 pub mod modules;
+pub mod programs;
 pub mod providers;
 pub mod work;
 

@@ -117,6 +117,29 @@ def verify_wasi_job(base, processes, module_path):
     print("WASI command stdin/stdout smoke test passed")
 
 
+def verify_named_program(base):
+    """Upload a named program and receive stdout from an Args-header run."""
+    module = (
+        Path(__file__).resolve().parents[1]
+        / "example-jobs/primes/c++/primes.wasm"
+    )
+    message = urllib.request.Request(
+        base + "/programs/primes-smoke", data=module.read_bytes(),
+    )
+    with urllib.request.urlopen(message, timeout=10) as response:
+        program = json.load(response)
+        assert response.status == 201
+        assert response.headers["Location"] == program["location"]
+    message = urllib.request.Request(
+        base + program["location"], headers={"Args": "1000"},
+    )
+    with urllib.request.urlopen(message, timeout=35) as response:
+        assert response.status == 200
+        assert response.headers["Exit-Code"] == "0"
+        assert response.read() == b"168\n"
+    print("Named program upload and execution smoke test passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -128,6 +151,7 @@ def main():
     if args.broker_url:
         base = args.broker_url.rstrip("/")
         verify_job(base, [])
+        verify_named_program(base)
         if args.wasi_module:
             verify_wasi_job(base, [], args.wasi_module)
         return
@@ -176,6 +200,7 @@ def main():
                 cwd=root,
             ))
             verify_job(base, processes)
+            verify_named_program(base)
             if args.wasi_module:
                 verify_wasi_job(base, processes, args.wasi_module)
         finally:
