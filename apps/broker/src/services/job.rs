@@ -32,9 +32,9 @@ pub async fn submit(
     if !request.limits.valid() {
         return Err(ServiceError::InvalidRequest("invalid execution limits"));
     }
-    if let Some(hash) = request.execution.module_hash() {
+    let wasi_version = {
         let module = state
-            .get_module(hash)
+            .get_module(&request.module_hash)
             .await
             .map_err(|error| {
                 tracing::error!(%error, "failed to load module");
@@ -42,45 +42,43 @@ pub async fn submit(
             })?
             .ok_or(ServiceError::InvalidRequest("upload the module first"))?;
         let component = module.starts_with(b"\0asm\x0d\0\x01\0");
-        let needs_component = matches!(
-            request.execution,
-            Execution::WasiCommand {
-                wasi_version: WasiVersion::Preview2,
-                ..
-            }
-        );
-        if component != needs_component {
-            return Err(ServiceError::InvalidRequest(
-                "module format does not match the execution kind",
-            ));
+        if component {
+            WasiVersion::Preview2
+        } else {
+            WasiVersion::Preview1
         }
+    };
+    let args = &request.args;
+    let stdin = &request.stdin;
+    if args.len() > 128
+        || args.iter().any(|arg| arg.contains('\0'))
+        || args.iter().map(String::len).sum::<usize>() > 32_768
+    {
+        return Err(ServiceError::InvalidRequest("invalid arguments"));
     }
-    if let Execution::WasiCommand { args, stdin, .. } = &request.execution {
-        if args.len() > 128
-            || args.iter().any(|arg| arg.contains('\0'))
-            || args.iter().map(String::len).sum::<usize>() > 32_768
-        {
-            return Err(ServiceError::InvalidRequest("invalid arguments"));
-        }
-        if let Some(input) = stdin {
-            let bytes = state
-                .get_blob(&input.blob_id)
-                .await
-                .map_err(|error| {
-                    tracing::error!(%error, "failed to load stdin");
-                    ServiceError::Internal
-                })?
-                .ok_or(ServiceError::InvalidRequest("upload stdin first"))?;
-            if bytes.len() as u64 != input.size {
-                return Err(ServiceError::InvalidRequest(
-                    "stdin size does not match stored bytes",
-                ));
-            }
+    if let Some(input) = stdin {
+        let bytes = state
+            .get_blob(&input.blob_id)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "failed to load stdin");
+                ServiceError::Internal
+            })?
+            .ok_or(ServiceError::InvalidRequest("upload stdin first"))?;
+        if bytes.len() as u64 != input.size {
+            return Err(ServiceError::InvalidRequest(
+                "stdin size does not match stored bytes",
+            ));
         }
     }
     let job = Job {
         id: Uuid::new_v4(),
-        execution: request.execution,
+        execution: Execution::WasiCommand {
+            module_hash: request.module_hash,
+            wasi_version,
+            args: request.args,
+            stdin: request.stdin,
+        },
         limits: request.limits,
     };
     let work = WorkUnit {

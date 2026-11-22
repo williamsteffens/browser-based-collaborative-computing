@@ -25,37 +25,19 @@ def get_json(base, path):
 
 def prepare(task, upload):
     """Upload immutable inputs and construct the current execution contract."""
-    kind = task["execution"]
-    execution = {"kind": kind}
-    if kind == "builtin":
-        execution.update(
-            workload=task["workload"], parameters=task["parameters"],
-        )
-    else:
-        module = upload("/modules", (ROOT / task["module"]).read_bytes())
-        execution["module_hash"] = module["hash"]
-        stdin = None
-        if task["stdin"]:
-            stdin = upload(
-                "/blobs", (ROOT / task["stdin"]).read_bytes(),
-            )
-        execution.update(
-            wasi_version=task["wasi_version"],
-            args=task["args"], stdin=stdin,
-        )
-    return {"execution": execution}
+    module = upload("/modules", (ROOT / task["module"]).read_bytes())
+    stdin = None
+    if task["stdin"]:
+        stdin = upload("/blobs", (ROOT / task["stdin"]).read_bytes())
+    return {
+        "module_hash": module["hash"], "args": task["args"], "stdin": stdin,
+    }
 
 
 def check_outcome(task, outcome, download):
-    if task["execution"] == "wasi_command":
-        if outcome["kind"] != "exited" or outcome["exit_code"] != 0:
-            raise ValueError(f"command failed: {outcome}")
-        stdout = download(f"/blobs/{outcome['stdout']['blob_id']}")
-        if stdout != (ROOT / task["expected_stdout"]).read_bytes():
-            raise ValueError("stdout does not match expected output")
-        return len(stdout)
-    if outcome["kind"] != "value":
-        raise ValueError(f"execution failed: {outcome}")
-    if outcome["value"] != task["expected_value"]:
-        raise ValueError("value does not match expected output")
-    return len(json.dumps(outcome["value"]).encode())
+    if outcome["kind"] != "exited" or outcome["exit_code"] != 0:
+        raise ValueError(f"command failed: {outcome}")
+    stdout = download(f"/blobs/{outcome['stdout']['blob_id']}")
+    if stdout != (ROOT / task["expected_stdout"]).read_bytes():
+        raise ValueError("stdout does not match expected output")
+    return len(stdout)

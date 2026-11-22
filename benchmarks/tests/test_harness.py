@@ -32,8 +32,9 @@ def configuration():
             "status_poll_interval_ms": 10,
         },
         "tasks": [{
-            "name": "test", "execution": "builtin",
-            "workload": "test", "expected_value": 42,
+            "name": "test", "module": "example-jobs/primes/c++/primes.wasm",
+            "args": ["1000"], "stdin": None,
+            "expected_stdout": "example-jobs/primes/c++/expected/1000.txt",
         }],
         "monitoring": {"final_scrape_seconds": 0},
     }
@@ -44,18 +45,14 @@ class ConfigTests(unittest.TestCase):
         config = load_config(ROOT / "benchmarks/configs/prime_compute.yml")
         self.assertEqual(config.experiment.jobs_per_run, 128)
 
-    def test_wasi_version_reaches_submission(self):
+    def test_submission_leaves_wasi_inference_to_broker(self):
         task = load_config(
             ROOT / "benchmarks/configs/prime_compute.yml",
         ).tasks[0].model_dump()
-        for version in ("preview1", "preview2"):
-            task["wasi_version"] = version
-            with self.subTest(version=version):
-                payload = prepare(task, lambda path, data: {"hash": "module"})
-                self.assertEqual(payload["execution"], {
-                    "kind": "wasi_command", "module_hash": "module",
-                    "wasi_version": version, "args": ["1000"], "stdin": None,
-                })
+        payload = prepare(task, lambda path, data: {"hash": "module"})
+        self.assertEqual(payload, {
+            "module_hash": "module", "args": ["1000"], "stdin": None,
+        })
 
     def test_stopping_conditions(self):
         for limits in ({}, {"jobs_per_run": 1, "duration_seconds": 1}):
@@ -119,8 +116,16 @@ class BrokerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.server.delay:
             time.sleep(self.server.delay)
+        if self.path.startswith("/blobs/"):
+            body = self.server.stdout
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.respond({"Completed": {"outcome": {
-            "kind": "value", "value": self.server.value,
+            "kind": "exited", "exit_code": 0,
+            "stdout": {"blob_id": "stdout", "size": len(self.server.stdout)},
         }, "computation_seconds": 0.001}})
 
 
@@ -131,7 +136,7 @@ class LoadTests(unittest.TestCase):
         self.base = Path(self.directory.name)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), BrokerHandler)
         self.server.count = 0
-        self.server.value = 42
+        self.server.stdout = b"168\n"
         self.server.delay = 0
         self.server.lock = threading.Lock()
         thread = threading.Thread(target=self.server.serve_forever)
@@ -147,7 +152,7 @@ class LoadTests(unittest.TestCase):
         plan = {
             "broker": f"http://127.0.0.1:{self.server.server_port}",
             "task": configuration()["tasks"][0],
-            "payload": {"execution": {"kind": "builtin"}},
+            "payload": {"module_hash": "module", "args": ["1000"]},
             "experiment": settings,
             "jobs_per_run": jobs, "concurrent_clients": clients,
             "duration": duration,
@@ -203,7 +208,7 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(self.server.count, 2)
 
     def test_continue_counts_failed_attempts(self):
-        self.server.value = 0
+        self.server.stdout = b"wrong\n"
         samples, stats = self.run_phase(keep_going=True)
         self.assertEqual(len(samples), 7)
         self.assertFalse(stats["aborted"])
@@ -212,7 +217,7 @@ class LoadTests(unittest.TestCase):
         ], 1)
 
     def test_failure_stops_new_submissions(self):
-        self.server.value = 0
+        self.server.stdout = b"wrong\n"
         samples, stats = self.run_phase(jobs=20, clients=1)
         self.assertEqual(len(samples), 1)
         self.assertTrue(stats["aborted"])
@@ -228,7 +233,7 @@ class LoadTests(unittest.TestCase):
         self.assertFalse(samples[0]["during_window"])
 
     def test_duration_failure_stops_without_waiting_for_window(self):
-        self.server.value = 0
+        self.server.stdout = b"wrong\n"
         samples, stats = self.run_phase(
             jobs=None, clients=1, duration=10,
         )

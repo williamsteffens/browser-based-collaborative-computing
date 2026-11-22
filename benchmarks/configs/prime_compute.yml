@@ -35,29 +35,21 @@ providers:
 
 tasks:
   - name: primes-1k
-    execution: wasi_command
-    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
     args: ["1000"]
     expected_stdout: example-jobs/primes/c++/expected/1000.txt
 
   - name: primes-10k
-    execution: wasi_command
-    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
     args: ["10000"]
     expected_stdout: example-jobs/primes/c++/expected/10000.txt
 
   - name: primes-100k
-    execution: wasi_command
-    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
     args: ["100000"]
     expected_stdout: example-jobs/primes/c++/expected/100000.txt
 
   - name: primes-1m
-    execution: wasi_command
-    wasi_version: preview1
     module: example-jobs/primes/c++/primes.wasm
     args: ["1000000"]
     expected_stdout: example-jobs/primes/c++/expected/1000000.txt

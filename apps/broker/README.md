@@ -82,7 +82,7 @@ cargo run -p broker -- start --help
 | GET | `/health` | Broker health. |
 | GET | `/transports` | Supported provider transports. |
 | GET | `/provider/` | Built browser provider. |
-| POST | `/jobs` | Submit a JSON job with `execution` and optional `limits`. |
+| POST | `/jobs` | Submit `module_hash`, optional `args`, `stdin`, and `limits`. |
 | GET | `/jobs/status` | All job statuses. |
 | GET | `/jobs/{id}` | Job status and typed outcome. |
 | POST | `/modules` | Store core WASM or component bytes; return hash and size. |
@@ -99,22 +99,23 @@ cargo run -p broker -- start --help
 Use `--transport websocket` to enable WebSockets alongside HTTP polling.
 Modules and blobs transfer over HTTP for both transports.
 
-Jobs use the explicit execution protocol:
+Jobs execute uploaded WASI programs:
 
 ```json
 {
-    "execution": {
-        "kind": "wasi_command",
-        "module_hash": "HASH",
-        "wasi_version": "preview2",
-        "args": [],
-        "stdin": {"blob_id": "INPUT_ID", "size": 6}
-    }
+    "module_hash": "HASH",
+    "args": [],
+    "stdin": {"blob_id": "INPUT_ID", "size": 6}
 }
 ```
 
-The other kind is `builtin`. Commands declare `wasi_version`
-as `preview1` or `preview2`, optional `args`, and optional `stdin` as a BlobRef.
+The broker selects Preview 1 for core modules and Preview 2 for components
+from the uploaded binary format. Runtime validation still checks the command's
+imports and entry point. Clients omit `kind` and `wasi_version`; built-in
+workloads are development-only and cannot be submitted. `args`, `stdin`, and
+`limits` are optional. Provider assignments retain the resolved execution kind
+and WASI version for capability matching.
+
 Results include `worker_id`, `work_id`, `job_id`, a typed `outcome`, and optional
 `computation_seconds`. Legacy job and result fields are not the merged API.
 

@@ -53,7 +53,7 @@ stdin, stdout, stderr, and arguments. No custom WIT contract or generated
 application bindings are required. Preview 2 still uses the Component Model
 and standard WASI interfaces internally.
 
-Both providers support this command through `wasi_command` execution.
+Both providers support this command through WASI execution; the broker infers the version.
 From the repository root, with the broker and a provider running:
 
 ```bash

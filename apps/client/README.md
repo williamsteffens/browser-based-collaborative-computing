@@ -1,28 +1,49 @@
 # BBCC Client
 
-Submit jobs through the broker HTTP API. Two execution kinds are supported:
-`builtin` for predefined computations and `wasi_command` for uploaded programs.
+Submit uploaded WASI programs through the broker HTTP API. The broker infers
+Preview 1 execution from core modules and Preview 2 execution from components.
+The runtime validates imports and the command entry point during execution.
+Clients do not specify an execution kind or WASI version.
 
-## Built-in workload
-
-With the broker and a native provider running:
-
-```bash
-curl --fail-with-body http://localhost:42069/jobs \
-    -H 'Content-Type: application/json' \
-    -d '{"execution": {
-        "kind": "builtin", "workload": "vector_add",
-        "parameters": {"a": [1, 2, 3], "b": [4, 5, 6]}
-    }}'
-```
-
-Poll `/jobs/JOB_ID` using the returned `id`. A completed built-in job contains
-an `outcome` with `kind: "value"` and the workload result in `value`.
-
-## WASI command
+## Submit with curl
 
 Build the [add example](../../example-jobs/add/rust/README.md), then run from
 the repository root with a native or browser provider connected:
+
+```bash
+curl --fail-with-body http://localhost:42069/modules \
+    -H 'Content-Type: application/octet-stream' \
+    --data-binary \
+    @example-jobs/add/rust/target/wasm32-wasip2/release/add.wasm
+
+printf '10 23\n' | curl --fail-with-body http://localhost:42069/blobs \
+    -H 'Content-Type: application/octet-stream' --data-binary @-
+
+curl --fail-with-body http://localhost:42069/jobs \
+    -H 'Content-Type: application/json' \
+    -d '{"module_hash":"a34cc78ca4b7be2f1f5cf0f1dc928aa234293a3f91ebf5951d02ba2d1f0a66d3","args":[],
+         "stdin":{"blob_id":"2602f376088ccadc68402f0498918dc142655bd4d957d3ae808e8eea6c0a9ff8","size":6}}'
+```
+
+Replace `MODULE_HASH` with the upload response's `hash` and `INPUT_ID` with
+its `blob_id`. Omit `stdin` for an empty input stream and `args` for no arguments.
+Optional `limits` configure execution timeout, memory, and output sizes.
+Built-in development workloads are not accepted by the submission API.
+
+Poll the returned job ID, then download stdout using the completed outcome:
+
+```bash
+curl --fail-with-body http://localhost:42069/jobs/JOB_ID
+curl --fail-with-body http://localhost:42069/blobs/STDOUT_BLOB_ID
+```
+
+Completed commands return an `exited` outcome with `exit_code`, `stdout`, and
+`stderr` blob references. The expected stdout is `33` followed by a newline.
+
+## Submission script
+
+The script uploads the module and stdin, submits the job, polls its status,
+and downloads stdout and stderr:
 
 ```bash
 printf '10 23\n' > /tmp/add-input.txt
@@ -31,30 +52,8 @@ python scripts/submit_wasi.py \
     --input /tmp/add-input.txt
 ```
 
-The script uploads the module and stdin, submits a `wasi_command`, polls its
-status, and downloads stdout and stderr. The output is `33` followed by a
-newline. Use `--output FILE` to save stdout and `-- ARGUMENTS` to pass arguments.
-
-For direct HTTP use, upload a module to `/modules` and input bytes to `/blobs`,
-then submit:
-
-```json
-{
-    "execution": {
-        "kind": "wasi_command",
-        "wasi_version": "preview2",
-        "module_hash": "MODULE_HASH",
-        "args": [],
-        "stdin": {"blob_id": "INPUT_ID", "size": 6}
-    }
-}
-```
-
-Use `preview1` for core WASI modules and `preview2` for components. Omit `stdin`
-for an empty input stream. The submission script also accepts
-`--wasi-version preview1` for core commands. Completed commands return an `exited` outcome with
-`exit_code`, `stdout`, and `stderr` blob references. Download each stream from
-`/blobs/BLOB_ID`. See the [broker API](../broker/README.md) for limits and
+Use `--output FILE` to save stdout and `-- ARGUMENTS` to pass arguments.
+See the [broker API](../broker/README.md) for limits and
 [provider instructions](../provider/README.md) for execution setup.
 <!-- 
 

@@ -7,7 +7,7 @@ use broker::{
 };
 use protocol::{
     Capabilities, JobRequest, JobResult, JobStatus, WorkResult,
-    WorkerRegistration, WorkerStatus, Workload,
+    WorkerRegistration, WorkerStatus,
 };
 use std::net::SocketAddr;
 use transport::TransportKind;
@@ -38,20 +38,25 @@ async fn provider_completes_a_job_over_websocket() {
         .register(&WorkerRegistration {
             worker_id,
             hostname: "test".into(),
-            capabilities: Capabilities::default(),
+            capabilities: Capabilities {
+                wasi_versions: vec![protocol::WasiVersion::Preview1],
+                ..Capabilities::default()
+            },
         })
         .await
         .unwrap();
     assert!(broker.claim(worker_id).await.unwrap().is_none());
 
     // Queue a job and claim it.
+    let module = broker::services::modules::store(&state, b"\0asm\x01\0\0\0")
+        .await
+        .unwrap();
     let submitted = job::submit(
         &state,
         JobRequest {
-            execution: protocol::Execution::Builtin {
-                workload: Workload::VectorAdd,
-                parameters: serde_json::json!({"a": [1], "b": [2]}),
-            },
+            module_hash: module.hash,
+            args: Vec::new(),
+            stdin: None,
             limits: protocol::ExecutionLimits::default(),
         },
     )
@@ -62,14 +67,24 @@ async fn provider_completes_a_job_over_websocket() {
 
     // Heartbeat and hand in the result.
     broker.heartbeat(worker_id).await.unwrap();
+    let stdout = broker
+        .upload_output(worker_id, work.id, "stdout", b"3\n".to_vec())
+        .await
+        .unwrap();
+    let stderr = broker
+        .upload_output(worker_id, work.id, "stderr", Vec::new())
+        .await
+        .unwrap();
     broker
         .submit(&WorkResult {
             worker_id,
             work_id: work.id,
             output: JobResult {
                 job_id: work.job_id,
-                outcome: protocol::Outcome::Value {
-                    value: serde_json::json!({"values": [3.0]}),
+                outcome: protocol::Outcome::Exited {
+                    exit_code: 0,
+                    stdout,
+                    stderr,
                 },
                 computation_seconds: Some(0.001),
             },

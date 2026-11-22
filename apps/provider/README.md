@@ -30,7 +30,7 @@ cargo run -p provider
 ```
 
 WASI Preview 1 core commands and Preview 2 component commands are supported.
-Both use explicit `wasi_command` jobs with arguments, stdin, stdout, stderr,
+Both execute uploaded WASI jobs with arguments, stdin, stdout, stderr,
 exit codes and execution limits. The primary way data is input and outputted is using stdin and stdout. The following example shows how to compile a WASI module and how to upload and run it.
 
 ```cpp
@@ -54,9 +54,8 @@ curl --data-binary @upper.wasm http://127.0.0.1:42069/modules
 echo hello > input.txt
 curl --data-binary @input.txt http://127.0.0.1:42069/blobs
 curl -H 'Content-Type: application/json' \
-    -d '{"execution":{"kind":"wasi_command","wasi_version":"preview1",
-         "module_hash":"HASH","args":[],
-         "stdin":{"blob_id":"INPUT_ID","size":6}}}' \
+    -d '{"module_hash":"HASH","args":[],
+         "stdin":{"blob_id":"INPUT_ID","size":6}}' \
     http://127.0.0.1:42069/jobs
 curl http://127.0.0.1:42069/jobs/JOB_ID
 curl -o output.txt http://127.0.0.1:42069/blobs/OUTPUT_ID
@@ -80,17 +79,20 @@ serves the page and its API from the same origin. Set `BROKER_PROVIDER_ROOT`
 to override the default `apps/provider/web/dist` asset directory.
 
 The browser advertises WASI Preview 1 and Preview 2 support through
-`wasi_versions`, with `supports_builtins: false`. Native providers also support
-built-in workloads. The browser polls once per second, executes
+`wasi_versions`, with `supports_builtins: false`. Built-in workloads are
+internal development helpers, not client-submittable jobs.
+The browser polls once per second, executes
 one assignment at a time, and retries result delivery before claiming more
 work. **Stop after current job** finishes execution and result delivery.
 Keep the page open until it reports **Stopped**. If a tab disappears, the
 broker retries its work after the lease expires. Browser background throttling
 can also delay execution and polling.
 
-WASI commands use `execution.kind: "wasi_command"` and
-`wasi_version: "preview1"` for core modules exporting `_start`, or `"preview2"`
-for components exporting `wasi:cli/run`. Preview 1 browser hosting supplies
+Clients submit a module hash without an execution kind or WASI version.
+The broker infers Preview 1 for core modules or Preview 2 for components and
+includes the resolved version in provider assignments. The runtime validates
+`_start` for core commands or `wasi:cli/run` for component commands.
+Preview 1 browser hosting supplies
 arguments, stdin, stdout, stderr and exits; unsupported WASI functions return
 `ENOSYS`. Native hosting uses Wasmtime WASI. The browser provider does not
 execute built-in workloads or GPU jobs. Each command gets a fresh instance,

@@ -80,7 +80,7 @@ async fn heartbeat_for_registered_provider_returns_no_content() {
 }
 
 #[tokio::test]
-async fn wasi_only_provider_skips_builtins_and_claims_command() {
+async fn jobs_reject_builtins_and_infer_core_command() {
     use serde_json::json;
 
     let app = server::router(AppState::default());
@@ -109,7 +109,7 @@ async fn wasi_only_provider_skips_builtins_and_claims_command() {
         }),
     )
     .await;
-    assert_eq!(response.status(), StatusCode::CREATED);
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
     let response = app
         .clone()
@@ -144,10 +144,7 @@ async fn wasi_only_provider_skips_builtins_and_claims_command() {
         app.clone(),
         "/jobs",
         json!({
-            "execution": {
-                "kind": "wasi_command", "module_hash": module["hash"],
-                "wasi_version": "preview1",
-            },
+            "module_hash": module["hash"],
         }),
     )
     .await;
@@ -166,6 +163,7 @@ async fn wasi_only_provider_skips_builtins_and_claims_command() {
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let work: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(work["execution"]["module_hash"], module["hash"]);
+    assert_eq!(work["execution"]["wasi_version"], "preview1");
 }
 
 async fn response_json(
@@ -213,14 +211,14 @@ async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
         app.clone(),
         "/jobs",
         json!({
-            "execution": {"kind": "wasi_command", "module_hash": module["hash"],
-                "wasi_version": "preview2", "stdin": input, "args": []},
+            "module_hash": module["hash"], "stdin": input, "args": [],
             "limits": {"stdout_bytes": 3, "stderr_bytes": 16},
         }),
     )
     .await;
     assert_eq!(job.status(), StatusCode::CREATED);
     let job = response_json(job).await;
+    assert_eq!(job["execution"]["wasi_version"], "preview2");
     let claim = app
         .clone()
         .oneshot(
@@ -342,8 +340,7 @@ async fn jobs_reject_legacy_shapes_and_invalid_limits() {
             app,
             "/jobs",
             json!({
-                "execution": {"kind": "builtin", "workload": "vector_add",
-                    "parameters": {}}, "limits": {"timeout_ms": 0},
+                "module_hash": "missing", "limits": {"timeout_ms": 0},
             })
         )
         .await
@@ -356,14 +353,18 @@ async fn jobs_reject_legacy_shapes_and_invalid_limits() {
 async fn scheduling_header_preserves_first_assignment_across_retries() {
     use serde_json::json;
 
-    let app = server::router(AppState::default());
+    let state = AppState::default();
+    let module = broker::services::modules::store(&state, b"\0asm\x01\0\0\0")
+        .await
+        .unwrap();
+    let app = server::router(state);
     let worker = uuid::Uuid::new_v4();
     let registered = post_json(
         app.clone(),
         "/providers/register",
         json!({
             "worker_id": worker, "hostname": "timing-test",
-            "supports_builtins": true,
+            "wasi_versions": ["preview1"],
         }),
     )
     .await;
@@ -372,10 +373,7 @@ async fn scheduling_header_preserves_first_assignment_across_retries() {
         app.clone(),
         "/jobs",
         json!({
-            "execution": {
-                "kind": "builtin", "workload": "vector_add",
-                "parameters": {"a": [1], "b": [2]},
-            },
+            "module_hash": module.hash,
         }),
     )
     .await;
@@ -475,10 +473,7 @@ async fn preview1_jobs_pass_input_and_output_blobrefs_through() {
     let app = server::router(state);
     let job = |stdin: serde_json::Value| {
         json!({
-            "execution": {
-                "kind": "wasi_command", "wasi_version": "preview1",
-                "module_hash": module.hash, "stdin": stdin, "args": [],
-            },
+            "module_hash": module.hash, "stdin": stdin, "args": [],
         })
     };
     let missing = json!({"blob_id": "missing", "size": 5});

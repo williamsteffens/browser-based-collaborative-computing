@@ -24,17 +24,13 @@ def upload(base, path, file, limit):
     ))
 
 
-def submit(base, module, input_file, arguments, wasi_version="preview2"):
+def submit(base, module, input_file, arguments):
     module = upload(base, "/modules", module, 16 * 1024 * 1024)
     stdin = None if input_file is None else upload(
         base, "/blobs", input_file, 64 * 1024 * 1024,
     )
     payload = {
-        "execution": {
-            "kind": "wasi_command", "wasi_version": wasi_version,
-            "module_hash": module["hash"], "args": arguments,
-            "stdin": stdin,
-        },
+        "module_hash": module["hash"], "args": arguments, "stdin": stdin,
     }
     return json.loads(request(base, "/jobs", json.dumps(payload).encode()))
 
@@ -55,10 +51,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--broker", default="http://127.0.0.1:42069")
     parser.add_argument("--module", type=Path, required=True)
-    parser.add_argument(
-        "--wasi-version", choices=["preview1", "preview2"],
-        default="preview2",
-    )
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--timeout", type=float, default=120)
@@ -69,7 +61,7 @@ def main():
         arguments = arguments[1:]
     base = options.broker.rstrip("/")
     job = submit(
-        base, options.module, options.input, arguments, options.wasi_version,
+        base, options.module, options.input, arguments,
     )
     print(f"Submitted job {job['id']}", file=sys.stderr)
     outcome = wait(base, job["id"], options.timeout)

@@ -97,27 +97,13 @@ class Providers(Settings):
 
 class Task(Settings):
     name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
-    execution: Literal["wasi_command", "builtin"]
-    module: str | None = None
-    wasi_version: Literal["preview1", "preview2"] = "preview2"
+    module: str = Field(min_length=1)
     args: list[str] = Field(default_factory=list)
     stdin: str | None = None
-    expected_stdout: str | None = None
-    expected_value: object = None
-    workload: str | None = None
-    parameters: dict = Field(default_factory=dict)
+    expected_stdout: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def contract(self):
-        if self.execution != "builtin" and not self.module:
-            raise ValueError("WASM tasks require module")
-        if self.execution == "builtin" and not self.workload:
-            raise ValueError("builtin requires workload")
-        if self.execution == "wasi_command":
-            if not self.expected_stdout:
-                raise ValueError("wasi_command requires expected_stdout")
-        elif "expected_value" not in self.model_fields_set:
-            raise ValueError("value tasks require expected_value")
         for name in ("module", "stdin", "expected_stdout"):
             path = getattr(self, name)
             if path and not (ROOT / path).is_file():
@@ -185,13 +171,7 @@ class Experiment(Settings):
         names = [task.name for task in self.tasks]
         if len(set(names)) != len(names):
             raise ValueError("task names must be unique")
-        if self.providers.kind == "browser" and any(
-            task.execution == "builtin" for task in self.tasks
-        ):
-            raise ValueError("browser providers cannot execute builtins")
-        if not self.measurement.include_output_download and any(
-            task.execution == "wasi_command" for task in self.tasks
-        ):
+        if not self.measurement.include_output_download:
             raise ValueError("WASI validation requires output downloads")
         if not self.broker.managed and (
             len(self.tasks) * len(self.experiment.workers)

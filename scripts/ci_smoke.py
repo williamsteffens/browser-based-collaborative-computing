@@ -41,18 +41,24 @@ def wait_until(probe, processes, timeout=30):
 
 
 def verify_job(base, processes):
-    """Check health, submit vector addition, and verify the provider result."""
+    """Execute the checked-in prime module through the WASI job API."""
     def healthy():
         with urllib.request.urlopen(base + "/health", timeout=2) as response:
             return response.read() == b"ok"
 
     wait_until(healthy, processes)
+    module_path = (
+        Path(__file__).resolve().parents[1]
+        / "example-jobs/primes/c++/primes.wasm"
+    )
+    message = urllib.request.Request(
+        base + "/modules", data=module_path.read_bytes(),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    with urllib.request.urlopen(message, timeout=10) as response:
+        module = json.load(response)
     job = request_json(base, "/jobs", {
-        "execution": {
-            "kind": "builtin",
-            "workload": "vector_add",
-            "parameters": {"a": [1, -2, 0.5], "b": [4, 2, 1.25]},
-        },
+        "module_hash": module["hash"], "args": ["1000"],
     })
 
     def completed():
@@ -64,10 +70,13 @@ def verify_job(base, processes):
         return None
 
     output = wait_until(completed, processes)
-    if output["outcome"]["kind"] != "value" or output["outcome"]["value"] != {
-        "values": [5.0, 0.0, 1.75],
-    }:
+    outcome = output["outcome"]
+    if outcome["kind"] != "exited" or outcome["exit_code"] != 0:
         raise RuntimeError(f"unexpected result: {output}")
+    path = f"/blobs/{outcome['stdout']['blob_id']}"
+    with urllib.request.urlopen(base + path, timeout=10) as response:
+        if response.read() != b"168\n":
+            raise RuntimeError("incorrect prime count")
     print("Broker/provider smoke test passed")
 
 
@@ -85,10 +94,7 @@ def verify_wasi_job(base, processes, module_path):
     for data, expected in [(b"10 23\n", b"33\n"), (b"invalid", None)]:
         stdin = upload("/blobs", data)
         job = request_json(base, "/jobs", {
-            "execution": {
-                "kind": "wasi_command", "wasi_version": "preview2",
-                "module_hash": module["hash"], "args": [], "stdin": stdin,
-            },
+            "module_hash": module["hash"], "args": [], "stdin": stdin,
         })
 
         def finished():

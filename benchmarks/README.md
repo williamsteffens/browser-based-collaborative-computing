@@ -198,7 +198,6 @@ WASI Preview 2 tasks use a component module and binary stdin/stdout files:
 ```yaml
 tasks:
     - name: add
-      execution: wasi_command
       module: example-jobs/add/rust/target/wasm32-wasip2/release/add.wasm
       args: []
       stdin: benchmarks/inputs/add.txt
@@ -206,25 +205,10 @@ tasks:
 ```
 
 Build the component and supply these input/output files before validation.
-For Preview 1 core commands, set `wasi_version: preview1` on the task.
-The default is `preview2`.
+The broker infers the WASI execution path from the uploaded binary;
+no execution kind or WASI version is needed in the task configuration.
 The runner compares stdout byte for byte and requires exit code zero.
-
-Native providers also support builtins:
-
-```yaml
-providers:
-    kind: native
-tasks:
-    - name: vector-add
-      execution: builtin
-      workload: vector_add
-      parameters:
-          a: [1, 2]
-          b: [3, 4]
-      expected_value:
-          values: [4, 6]
-```
+Built-in development workloads are not supported by the submission API.
 
 ## Measurements and artifacts
 

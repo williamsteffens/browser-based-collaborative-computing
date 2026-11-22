@@ -1,5 +1,5 @@
 //! Job submission, status, and results.
-use crate::{Execution, ExecutionLimits, Outcome};
+use crate::{BlobRef, Execution, ExecutionLimits, Outcome};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -13,7 +13,11 @@ pub struct Job {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobRequest {
-    pub execution: Execution,
+    pub module_hash: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub stdin: Option<BlobRef>,
     #[serde(default)]
     pub limits: ExecutionLimits,
 }

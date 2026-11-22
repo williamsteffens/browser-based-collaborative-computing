@@ -27,10 +27,10 @@ With the broker and a native or browser provider running:
 ```bash
 python scripts/submit_wasi.py \
     --module example-jobs/primes/c++/primes.wasm \
-    --wasi-version preview1 -- 1000000
+    -- 1000000
 ```
 
-The script submits a `wasi_command`, waits for completion, and downloads stdout
+The script submits a WASI job, waits for completion, and downloads stdout
 and stderr. The output is `78498` followed by a newline.
 
 ## Benchmark
