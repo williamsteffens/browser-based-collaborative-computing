@@ -3,6 +3,7 @@
 //! Types are grouped by responsibility and re-exported here for convenience.
 
 pub mod backend;
+pub mod blob;
 pub mod job;
 pub mod wasm;
 pub mod work;

@@ -1,3 +1,4 @@
+pub mod blobs;
 pub mod coordination;
 pub mod job;
 pub mod modules;

@@ -85,6 +85,47 @@ impl AppState {
                 .with_context(|| format!("failed to load WASM module {hash}")),
         }
     }
+
+    pub(crate) async fn store_blob(
+        &self,
+        id: Uuid,
+        bytes: &[u8],
+    ) -> anyhow::Result<()> {
+        match &self.storage {
+            Storage::InMemory => {}
+            Storage::Postgres(database) => {
+                database.store_blob(id, bytes).await?;
+            }
+        }
+        self.inner.write().await.blobs.insert(id, Arc::from(bytes));
+        Ok(())
+    }
+
+    pub(crate) async fn blob_exists(&self, id: Uuid) -> anyhow::Result<bool> {
+        if self.inner.read().await.blobs.contains_key(&id) {
+            return Ok(true);
+        }
+        match &self.storage {
+            Storage::InMemory => Ok(false),
+            Storage::Postgres(database) => database.blob_exists(id).await,
+        }
+    }
+
+    pub(crate) async fn get_blob(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<Arc<[u8]>>> {
+        if let Some(bytes) = self.inner.read().await.blobs.get(&id).cloned() {
+            return Ok(Some(bytes));
+        }
+        match &self.storage {
+            Storage::InMemory => Ok(None),
+            Storage::Postgres(database) => database
+                .get_blob(id)
+                .await
+                .with_context(|| format!("failed to load blob {id}")),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -172,6 +213,7 @@ impl Storage {
 #[derive(Default)]
 pub(crate) struct BrokerState {
     pub modules: HashMap<String, Arc<[u8]>>,
+    pub blobs: HashMap<Uuid, Arc<[u8]>>,
     pub jobs: HashMap<Uuid, JobStatus>,
     pub scheduler: Scheduler,
     pub providers: HashMap<Uuid, WorkerInfo>,

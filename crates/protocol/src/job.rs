@@ -16,6 +16,8 @@ pub struct Job {
     pub rpc: Option<RpcCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_blob: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -28,6 +30,9 @@ pub struct JobRequest {
     pub rpc: Option<RpcCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<serde_json::Value>,
+    /// Blob that the WASM module reads from stdin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_blob: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -104,4 +109,7 @@ pub struct JobResult {
     pub job_id: Uuid,
     pub success: bool,
     pub result: serde_json::Value,
+    /// Blob holding what the WASM module wrote to stdout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_blob: Option<Uuid>,
 }

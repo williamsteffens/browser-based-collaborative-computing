@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use protocol::{WorkResult, WorkUnit, WorkerRegistration};
+use protocol::{Blob, WorkResult, WorkUnit, WorkerRegistration};
 use reqwest::{Client, Response, Url};
 use uuid::Uuid;
 
@@ -49,11 +49,29 @@ impl HttpPolling {
             .join(path)
             .map_err(|error| TransportError::Configuration(error.to_string()))
     }
-}
 
-#[async_trait]
-impl ProviderTransport for HttpPolling {
-    async fn verify_broker(&self) -> Result<(), TransportError> {
+    async fn download(&self, path: &str) -> Result<Vec<u8>, TransportError> {
+        let response = self
+            .client
+            .get(self.endpoint(path)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+
+        let response = check_response(response).await?;
+
+        response
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(protocol_error)
+    }
+
+    /// Checks GET /transports for this transport.
+    pub(crate) async fn verify_supports(
+        &self,
+        kind: TransportKind,
+    ) -> Result<(), TransportError> {
         let response = self
             .client
             .get(self.endpoint("transports")?)
@@ -65,14 +83,20 @@ impl ProviderTransport for HttpPolling {
 
         let info: TransportInfo =
             response.json().await.map_err(protocol_error)?;
-        if !info.supported.contains(&TransportKind::HttpPolling) {
-            return Err(TransportError::Unsupported(
-                "broker does not support the selected transport: http-polling"
-                    .into(),
-            ));
+        if !info.supported.contains(&kind) {
+            return Err(TransportError::Unsupported(format!(
+                "broker does not support the selected transport: {kind}"
+            )));
         }
 
         Ok(())
+    }
+}
+
+#[async_trait]
+impl ProviderTransport for HttpPolling {
+    async fn verify_broker(&self) -> Result<(), TransportError> {
+        self.verify_supports(TransportKind::HttpPolling).await
     }
 
     async fn register(
@@ -141,21 +165,31 @@ impl ProviderTransport for HttpPolling {
         &self,
         hash: &str,
     ) -> Result<Vec<u8>, TransportError> {
-        let path = format!("modules/{hash}");
+        self.download(&format!("modules/{hash}")).await
+    }
+
+    async fn fetch_blob(&self, id: Uuid) -> Result<Vec<u8>, TransportError> {
+        self.download(&format!("blobs/{id}")).await
+    }
+
+    async fn upload_blob(
+        &self,
+        bytes: Vec<u8>,
+    ) -> Result<Uuid, TransportError> {
         let response = self
             .client
-            .get(self.endpoint(&path)?)
+            .post(self.endpoint("blobs")?)
+            .body(bytes)
             .send()
             .await
             .map_err(connection_error)?;
 
-        let response = check_response(response).await?;
-
-        response
-            .bytes()
+        let blob: Blob = check_response(response)
+            .await?
+            .json()
             .await
-            .map(|b| b.to_vec())
-            .map_err(protocol_error)
+            .map_err(protocol_error)?;
+        Ok(blob.id)
     }
 }
 
