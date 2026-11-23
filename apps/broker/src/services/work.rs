@@ -117,6 +117,7 @@ pub async fn complete(
                         job_id,
                         success: false,
                         result: serde_json::json!({"error": error}),
+                        output_blob: None,
                     },
                 )?;
                 return Ok(());
@@ -170,6 +171,7 @@ fn record_failure(
                                 work.job_id
                             )
                         }),
+                        output_blob: None,
                     }),
                 );
             }
@@ -215,6 +217,7 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
                     result: serde_json::json!({
                         "error": "workflow dependency failed"
                     }),
+                    output_blob: None,
                 }),
             );
         }
@@ -274,6 +277,7 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
             job_id: work.job_id,
             success: false,
             result: serde_json::json!({"error": "workflow dependency failed"}),
+            output_blob: None,
         });
         if let Err(error) = state
             .storage

@@ -151,6 +151,7 @@ pub async fn submit_workflow(
             workload: task.job.workload,
             rpc: task.job.rpc,
             parameters: task.job.parameters,
+            input_blob: task.job.input_blob,
         };
         let work = WorkUnit {
             id: Uuid::new_v4(),
@@ -159,6 +160,7 @@ pub async fn submit_workflow(
             workload: job.workload,
             rpc: job.rpc.clone(),
             parameters: job.parameters.clone(),
+            input_blob: job.input_blob,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,
@@ -326,6 +328,7 @@ mod tests {
                     "a": [1.0],
                     "b": [2.0]
                 })),
+                input_blob: None,
             },
         }
     }
@@ -434,6 +437,7 @@ mod tests {
                     job_id: first.job_id,
                     success: true,
                     result: serde_json::json!({"values": [3.0]}),
+                    output_blob: None,
                 },
             },
         )
@@ -461,6 +465,7 @@ mod tests {
                     job_id: second.job_id,
                     success: false,
                     result: serde_json::json!({"error": "retry"}),
+                    output_blob: None,
                 },
             },
         )
@@ -548,6 +553,7 @@ mod tests {
                 workload: Some(protocol::Workload::VectorAdd),
                 rpc: None,
                 parameters: Some(serde_json::json!({"values": [1, 2, 3]})),
+                input_blob: None,
             },
         )
         .await
@@ -604,6 +610,7 @@ mod tests {
             workload: Some(protocol::Workload::VectorAdd),
             rpc: None,
             parameters: Some(serde_json::json!({"values": [1, 2, 3]})),
+            input_blob: None,
         };
         let mut jobs = Vec::new();
         for _ in 0..5 {
@@ -636,6 +643,7 @@ mod tests {
                         job_id: job.id,
                         success: true,
                         result: serde_json::Value::Null,
+                        output_blob: None,
                     },
                 },
             )

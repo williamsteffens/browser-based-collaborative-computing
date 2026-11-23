@@ -11,6 +11,7 @@ pub mod worker;
 pub mod workload;
 
 pub use backend::Backend;
+pub use blob::Blob;
 pub use job::{
     HeftDependency, HeftResultMapping, HeftScheduleEntry, HeftWorkflow,
     HeftWorkflowRequest, HeftWorkflowTask, Job, JobRequest, JobResult,
