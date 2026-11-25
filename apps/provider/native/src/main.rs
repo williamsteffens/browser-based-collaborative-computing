@@ -1,5 +1,6 @@
 mod cli;
 mod compute;
+mod wasi;
 mod wasm_engine;
 
 use clap::Parser;
@@ -83,7 +84,7 @@ async fn main() -> anyhow::Result<()> {
             match broker.claim(registration.worker_id).await {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
-                    let (success, result) = match compute::execute(
+                    let (success, result, output_blob) = match compute::execute(
                         runtime.as_ref(),
                         broker.as_ref(),
                         &mut wasm_engine,
@@ -91,10 +92,13 @@ async fn main() -> anyhow::Result<()> {
                     )
                     .await
                     {
-                        Ok(result) => (true, result),
+                        Ok((result, output_blob)) => {
+                            (true, result, output_blob)
+                        }
                         Err(error) => (
                             false,
                             serde_json::json!({"error": format!("{error:#}")}),
+                            None,
                         ),
                     };
 
@@ -105,6 +109,7 @@ async fn main() -> anyhow::Result<()> {
                             job_id: work.job_id,
                             success,
                             result,
+                            output_blob,
                         },
                     });
 

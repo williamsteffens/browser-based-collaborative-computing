@@ -65,7 +65,7 @@ function execute(work: WorkUnit): Promise<WorkResult> {
     });
     return new Promise((resolve) => {
         const finish = (
-            output: Pick<WorkResult, "success" | "result">,
+            output: Pick<WorkResult, "success" | "result" | "output_blob">,
         ) => {
             clearTimeout(timeout);
             resolve({

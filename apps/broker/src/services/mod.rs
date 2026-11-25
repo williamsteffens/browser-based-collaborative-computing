@@ -1,3 +1,4 @@
+pub mod blobs;
 pub mod coordination;
 pub mod job;
 pub mod modules;
@@ -9,4 +10,5 @@ pub enum ServiceError {
     InvalidRequest(&'static str),
     NotFound,
     Conflict,
+    Internal,
 }

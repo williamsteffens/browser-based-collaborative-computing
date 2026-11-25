@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -67,6 +67,16 @@ impl Scheduler {
         worker: Uuid,
         capabilities: &Capabilities,
     ) -> Option<WorkUnit> {
+        self.assign_excluding(worker, capabilities, &HashSet::new())
+    }
+
+    /// Assigns the oldest compatible work item that is not temporarily blocked.
+    pub fn assign_excluding(
+        &mut self,
+        worker: Uuid,
+        capabilities: &Capabilities,
+        blocked_jobs: &HashSet<Uuid>,
+    ) -> Option<WorkUnit> {
         if let Some(assignment) =
             self.in_flight.values().find(|item| item.worker == worker)
         {
@@ -74,10 +84,9 @@ impl Scheduler {
                 .then(|| assignment.work.clone());
         }
 
-        let position = self
-            .queue
-            .iter()
-            .position(|work| capabilities.can_run(work))?;
+        let position = self.queue.iter().position(|work| {
+            !blocked_jobs.contains(&work.job_id) && capabilities.can_run(work)
+        })?;
         let mut work = self.queue.remove(position)?;
         work.id = Uuid::new_v4();
         work.attempts += 1;
@@ -120,11 +129,39 @@ impl Scheduler {
         worker: Uuid,
         job_id: Uuid,
     ) -> Option<WorkUnit> {
+        self.assignment(work_id, worker, job_id)?;
+        self.complete_validated(work_id, worker, job_id)
+    }
+
+    /// Gets a live assignment without changing scheduler state.
+    pub fn assignment(
+        &self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<WorkUnit> {
         let assignment = self.in_flight.get(&work_id)?;
-        if assignment.worker != worker
-            || assignment.work.job_id != job_id
-            || assignment.expires_at <= Instant::now()
-        {
+        (assignment.worker == worker
+            && assignment.work.job_id == job_id
+            && assignment.expires_at > Instant::now())
+        .then(|| assignment.work.clone())
+    }
+
+    /// Whether a failed attempt would exhaust this scheduler's retry limit.
+    pub fn will_exhaust(&self, work: &WorkUnit) -> bool {
+        work.attempts >= self.max_attempts
+    }
+
+    /// Removes an assignment that was already validated while holding the
+    /// scheduler lock, allowing persistence to complete before state changes.
+    pub fn complete_validated(
+        &mut self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<WorkUnit> {
+        let assignment = self.in_flight.get(&work_id)?;
+        if assignment.worker != worker || assignment.work.job_id != job_id {
             return None;
         }
         self.in_flight.remove(&work_id).map(|item| item.work)
@@ -137,10 +174,22 @@ impl Scheduler {
         worker: Uuid,
         job_id: Uuid,
     ) -> Option<FailureDisposition> {
-        let mut work = self.complete(work_id, worker, job_id)?;
+        self.assignment(work_id, worker, job_id)?;
+        self.fail_validated(work_id, worker, job_id)
+    }
+
+    /// Fails an assignment that was already validated while holding the
+    /// scheduler lock.
+    pub fn fail_validated(
+        &mut self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+    ) -> Option<FailureDisposition> {
+        let mut work = self.complete_validated(work_id, worker, job_id)?;
         work.assigned_worker = None;
         work.lease_expires_at = None;
-        if work.attempts >= self.max_attempts {
+        if self.will_exhaust(&work) {
             Some(FailureDisposition::Exhausted(work))
         } else {
             self.queue.push_front(work.clone());
@@ -150,11 +199,21 @@ impl Scheduler {
 
     /// Requeues expired assignments and returns work that exceeded its attempts.
     pub fn reap_expired(&mut self) -> ReapedWork {
+        self.reap_expired_excluding(&HashSet::new())
+    }
+
+    /// Reaps expired assignments except those currently being persisted.
+    pub fn reap_expired_excluding(
+        &mut self,
+        pending_work: &HashSet<Uuid>,
+    ) -> ReapedWork {
         let now = Instant::now();
         let mut expired: Vec<_> = self
             .in_flight
             .iter()
-            .filter(|(_, item)| item.expires_at <= now)
+            .filter(|(id, item)| {
+                item.expires_at <= now && !pending_work.contains(id)
+            })
             .map(|(id, item)| (*id, item.expires_at))
             .collect();
         expired.sort_by_key(|(_, expires_at)| std::cmp::Reverse(*expires_at));
@@ -202,6 +261,7 @@ mod tests {
             workload: None,
             rpc: None,
             parameters: None,
+            input_blob: None,
             assigned_worker: None,
             lease_expires_at: None,
             attempts: 0,

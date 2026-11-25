@@ -41,6 +41,27 @@ Both subcommands accept these optional flags:
 | `--port <PORT>`           | `42069`        | Port to listen on.     |
 | `--transport <TRANSPORT>` | `http-polling` | Transport to use.      |
 
+## PostgreSQL persistence
+
+Set `DATABASE_URL` to enable PostgreSQL storage. Without it, the broker keeps using in-memory state for local development and tests.
+The broker expects the Flyway schema to be applied before startup; it does not run schema migrations itself.
+
+The default Docker Compose stack starts PostgreSQL, applies migrations from `apps/broker/db/migration` with Flyway, and then starts the broker:
+
+```bash
+docker compose up --build
+```
+
+Compose persists database files in the `postgres-data` volume.
+Its development defaults are database/user/password `bbcc`; override `BROKER_DB_NAME`, `BROKER_DB_USER`, and `BROKER_DB_PASSWORD` together when changing them.
+These defaults are for development only.
+If running the broker outside Compose, apply migrations with Flyway and set a PostgreSQL connection URL.
+
+Jobs, queued/running tasks, execution results, and WASM modules are stored in PostgreSQL.
+Queued work survives restarts; assignments interrupted by a broker restart are requeued and may execute again.
+Provider registrations and heartbeats remain in memory.
+The scheduler is currently process-local, so run one broker instance per database.
+
 For example, enable detailed logs and use a custom port:
 
 ```bash
@@ -69,6 +90,8 @@ cargo run -p broker -- start --help
 | GET    | `/jobs/{id}`                | Returns a job's status and its result when available; returns HTTP 404 for an unknown job.                                                       |
 | POST   | `/modules`                  | Uploads raw WASM bytes and returns their SHA-256 hash and size.                                                                                  |
 | GET    | `/modules/{hash}`           | Downloads a stored module as `application/wasm`; returns HTTP 404 for an unknown hash.                                                           |
+| POST   | `/blobs`                    | Uploads raw data bytes and returns their generated ID and size.                                                                                  |
+| GET    | `/blobs/{id}`               | Downloads a stored blob as `application/octet-stream`; returns HTTP 404 for an unknown ID.                                                       |
 | POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities.                                                                                   |
 | POST   | `/providers/{id}/heartbeat` | Marks the provider online, updates its heartbeat, and renews its active work lease; returns HTTP 404 for an unknown provider.                    |
 | GET    | `/providers/{id}/work`      | Assigns the oldest queued work unit compatible with the provider, or returns `null` if no work can be assigned.                                  |
@@ -119,7 +142,8 @@ when they heartbeat and re-register if the broker has restarted.
 `id`, which changes on every assignment. Results from an expired assignment
 receive HTTP 409 and cannot overwrite a newer result. Providers retry network
 failures during polling and result submission. Recovery provides at-least-once
-execution; modules should tolerate being run again. Broker state remains in memory.
+execution; modules should tolerate being run again.
+Without `DATABASE_URL`, broker state remains in memory.
 
 ## Upload and call a WASM module in one request
 
@@ -143,3 +167,19 @@ be running to execute the call. The client website uses this combined request
 for WASM submissions. Separate `/modules` uploads remain available for reuse.
 This endpoint uses the existing numeric RPC ABI; string/JSON memory arguments
 and an `input` form field are not supported.
+
+## Upload and download data blobs
+
+`POST /blobs` stores the raw request body in memory (for now) and returns its generated
+`id` and `size`. Blobs are limited to 16 MiB.
+
+```bash
+curl --fail-with-body http://localhost:42069/blobs \
+  --data-binary @example-jobs/ray-tracing/scene.bin
+```
+
+Download the original bytes with `GET /blobs/{id}`:
+
+```bash
+curl --fail -o scene.bin http://localhost:42069/blobs/<id>
+```

@@ -18,6 +18,8 @@ pub struct WorkUnit {
     pub rpc: Option<RpcCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_blob: Option<Uuid>,
 
     // Lease information
     pub assigned_worker: Option<Uuid>,
@@ -26,7 +28,7 @@ pub struct WorkUnit {
 }
 
 /// Identifies the exact assignment that produced a result.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkResult {
     pub worker_id: Uuid,
     pub work_id: Uuid,
