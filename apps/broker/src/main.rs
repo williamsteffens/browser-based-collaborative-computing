@@ -8,17 +8,20 @@ use std::io::{self, IsTerminal};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let (host, port, transport, level) = match cli.command {
+    let (host, port, transport, scheduler, level) = match cli.command {
         Command::Start {
             host,
             port,
             transport,
-        } => (host, port, transport, tracing::Level::INFO),
+            scheduler,
+        } => (host, port, transport, scheduler, tracing::Level::INFO),
+
         Command::Debug {
             host,
             port,
             transport,
-        } => (host, port, transport, tracing::Level::DEBUG),
+            scheduler,
+        } => (host, port, transport, scheduler, tracing::Level::DEBUG),
     };
 
     let (color, reset) = if io::stdout().is_terminal()
@@ -65,12 +68,15 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::debug!("debug activity logging enabled");
 
+    let scheduler = scheduler.into_scheduler();
+    tracing::info!(scheduler = scheduler.strategy(), "scheduler selected");
+
     let state = match std::env::var("DATABASE_URL") {
         Ok(database_url) => {
             let database = Database::connect(&database_url).await?;
-            AppState::with_database(database).await?
+            AppState::with_database(database, scheduler).await?
         }
-        Err(std::env::VarError::NotPresent) => AppState::default(),
+        Err(std::env::VarError::NotPresent) => AppState::new(scheduler),
         Err(error) => return Err(error.into()),
     };
 

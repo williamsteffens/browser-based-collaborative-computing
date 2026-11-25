@@ -28,6 +28,16 @@ Start the broker on the default address, `http://127.0.0.1:42069`:
 cargo run -p broker -- start
 ```
 
+HEFT is the default scheduler. Select an algorithm when starting the broker:
+
+```bash
+cargo run -p broker -- start --scheduler fifo
+cargo run -p broker -- debug --scheduler heft
+```
+
+Both algorithms are included in the same binary and share the same job and
+workflow API. The selected algorithm applies for the broker's lifetime.
+
 | Subcommand | Description                                        |
 | ---------- | -------------------------------------------------- |
 | `start`    | Start the HTTP server.                             |
@@ -40,6 +50,7 @@ Both subcommands accept these optional flags:
 | `--host <IP>`             | `127.0.0.1`    | IP address to bind to. |
 | `--port <PORT>`           | `42069`        | Port to listen on.     |
 | `--transport <TRANSPORT>` | `http-polling` | Transport to use.      |
+| `--scheduler <SCHEDULER>` | `heft`         | `heft` or `fifo`.       |
 
 ## PostgreSQL persistence
 

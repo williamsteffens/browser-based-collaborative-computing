@@ -17,11 +17,25 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub async fn with_database(database: Database) -> anyhow::Result<Self> {
+    pub fn new(scheduler: Scheduler) -> Self {
+        Self {
+            inner: Arc::new(RwLock::new(BrokerState {
+                scheduler,
+                ..BrokerState::default()
+            })),
+            storage: Storage::InMemory,
+        }
+    }
+
+    pub async fn with_database(
+        database: Database,
+        scheduler: Scheduler,
+    ) -> anyhow::Result<Self> {
         let loaded = database.load_state().await?;
         let mut broker = BrokerState {
             modules: loaded.modules,
             jobs: loaded.jobs,
+            scheduler,
             ..BrokerState::default()
         };
         for work in loaded.queued_work {

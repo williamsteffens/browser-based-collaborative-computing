@@ -3,21 +3,15 @@ use std::{
     time::Duration,
 };
 
-#[path = "interface.rs"]
-mod interface;
-pub use interface::{
-    FailureDisposition, ReapedWork, ResultMapping, ScheduleEntry,
-    WorkerEstimate, WorkflowDependency, WorkflowTask,
+use crate::interface::{
+    FailureDisposition, ReapedWork, ScheduleEntry, WorkerExecutionEstimate,
+    WorkflowDependency, WorkflowTask,
 };
 
-use protocol::{
-    Capabilities, HeftDependency, HeftResultMapping, HeftScheduleEntry,
-    ProcessorExecutionTime, WorkUnit,
-};
+use protocol::{Capabilities, WorkUnit};
 use uuid::Uuid;
 
-mod shared;
-use shared::{
+use crate::shared::{
     SchedulerState, TaskDependency, WorkflowDependencyInfo, WorkflowTaskInfo,
     WorkflowValidationErrors, validate_workflow,
 };
@@ -34,7 +28,7 @@ pub struct Scheduler {
 pub struct HeftTask {
     pub task_id: String,
     pub work: WorkUnit,
-    pub execution_times: Vec<ProcessorExecutionTime>,
+    pub execution_times: Vec<WorkerExecutionEstimate>,
 }
 
 impl Default for Scheduler {
@@ -64,7 +58,7 @@ impl Scheduler {
     pub fn submit_work(
         &mut self,
         work: WorkUnit,
-        estimates: Vec<WorkerEstimate>,
+        estimates: Vec<WorkerExecutionEstimate>,
     ) -> Result<(), &'static str> {
         if estimates.is_empty() {
             self.submit(work);
@@ -75,13 +69,7 @@ impl Scheduler {
             vec![HeftTask {
                 task_id,
                 work,
-                execution_times: estimates
-                    .into_iter()
-                    .map(|estimate| ProcessorExecutionTime {
-                        worker_id: estimate.worker_id,
-                        duration: estimate.duration,
-                    })
-                    .collect(),
+                execution_times: estimates,
             }],
             Vec::new(),
         )?;
@@ -94,48 +82,17 @@ impl Scheduler {
         tasks: Vec<WorkflowTask>,
         dependencies: Vec<WorkflowDependency>,
     ) -> Result<Vec<ScheduleEntry>, &'static str> {
-        let schedule = self.submit_heft(
+        self.submit_heft(
             tasks
                 .into_iter()
                 .map(|task| HeftTask {
                     task_id: task.task_id,
                     work: task.work,
-                    execution_times: task
-                        .estimates
-                        .into_iter()
-                        .map(|estimate| ProcessorExecutionTime {
-                            worker_id: estimate.worker_id,
-                            duration: estimate.duration,
-                        })
-                        .collect(),
+                    execution_times: task.estimates,
                 })
                 .collect(),
-            dependencies
-                .into_iter()
-                .map(|dependency| HeftDependency {
-                    from: dependency.from,
-                    to: dependency.to,
-                    communication_cost: dependency.communication_cost,
-                    result_mapping: dependency.result_mapping.map(|mapping| {
-                        HeftResultMapping {
-                            source: mapping.source,
-                            target: mapping.target,
-                        }
-                    }),
-                })
-                .collect(),
-        )?;
-        Ok(schedule
-            .into_iter()
-            .map(|entry| ScheduleEntry {
-                task_id: entry.task_id,
-                job_id: entry.job_id,
-                worker_id: entry.worker_id,
-                rank: entry.rank,
-                start_time: entry.start_time,
-                end_time: entry.end_time,
-            })
-            .collect())
+            dependencies,
+        )
     }
 
     fn worker_load(&self, worker: Uuid) -> u64 {
@@ -166,8 +123,8 @@ impl Scheduler {
     pub fn submit_heft(
         &mut self,
         tasks: Vec<HeftTask>,
-        dependencies: Vec<HeftDependency>,
-    ) -> Result<Vec<HeftScheduleEntry>, &'static str> {
+        dependencies: Vec<WorkflowDependency>,
+    ) -> Result<Vec<ScheduleEntry>, &'static str> {
         let worker_loads: HashMap<_, _> = tasks
             .first()
             .into_iter()
@@ -206,12 +163,7 @@ impl Scheduler {
             let parent = task_jobs[dependency.from.as_str()];
             task_parents.entry(child).or_default().push(TaskDependency {
                 parent,
-                result_mapping: dependency.result_mapping.as_ref().map(
-                    |mapping| ResultMapping {
-                        source: mapping.source.clone(),
-                        target: mapping.target.clone(),
-                    },
-                ),
+                result_mapping: dependency.result_mapping.clone(),
             });
             if dependency.result_mapping.is_some() {
                 *self
@@ -344,9 +296,9 @@ impl Scheduler {
 
 fn plan_heft(
     tasks: &[HeftTask],
-    dependencies: &[HeftDependency],
+    dependencies: &[WorkflowDependency],
     worker_loads: &HashMap<Uuid, u64>,
-) -> Result<Vec<HeftScheduleEntry>, &'static str> {
+) -> Result<Vec<ScheduleEntry>, &'static str> {
     let task_info: Vec<_> = tasks
         .iter()
         .map(|task| WorkflowTaskInfo {
@@ -482,7 +434,7 @@ fn plan_heft(
         slots.push((start, finish));
         slots.sort_unstable();
         placements[task_index] = Some((worker_id, finish));
-        schedule.push(HeftScheduleEntry {
+        schedule.push(ScheduleEntry {
             task_id: tasks[task_index].task_id.clone(),
             job_id: tasks[task_index].work.job_id,
             worker_id,
@@ -530,7 +482,7 @@ mod tests {
             work: work(None),
             execution_times: worker_costs
                 .iter()
-                .map(|(worker_id, duration)| ProcessorExecutionTime {
+                .map(|(worker_id, duration)| WorkerExecutionEstimate {
                     worker_id: *worker_id,
                     duration: *duration,
                 })
@@ -569,7 +521,7 @@ mod tests {
             heft_task("second", &[(first_worker, 10), (second_worker, 2)]);
         let first_job = first.work.job_id;
         let second_job = second.work.job_id;
-        let dependency = HeftDependency {
+        let dependency = WorkflowDependency {
             from: "first".into(),
             to: "second".into(),
             communication_cost: 1,
@@ -627,7 +579,7 @@ mod tests {
         scheduler
             .submit_heft(
                 vec![first, second],
-                vec![HeftDependency {
+                vec![WorkflowDependency {
                     from: "first".into(),
                     to: "second".into(),
                     communication_cost: 0,
@@ -668,13 +620,13 @@ mod tests {
                         heft_task("second", &[(worker, 1)]),
                     ],
                     vec![
-                        HeftDependency {
+                        WorkflowDependency {
                             from: "first".into(),
                             to: "second".into(),
                             communication_cost: 0,
                             result_mapping: None,
                         },
-                        HeftDependency {
+                        WorkflowDependency {
                             from: "second".into(),
                             to: "first".into(),
                             communication_cost: 0,
