@@ -39,6 +39,7 @@ async fn provider_completes_a_job_over_websocket() {
             worker_id,
             hostname: "test".into(),
             capabilities: Capabilities::default(),
+            resources: None,
         })
         .await
         .unwrap();
