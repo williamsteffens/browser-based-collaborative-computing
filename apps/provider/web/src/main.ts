@@ -42,12 +42,20 @@ async function request(path: string, body?: unknown): Promise<Response> {
 
 async function register(): Promise<void> {
     await identity_ready;
+    const nav = navigator as Navigator & { deviceMemory?: number; gpu?: any };
+    const adapter = await nav.gpu?.requestAdapter().catch(() => null);
     await request("/providers/register", {
         worker_id,
         hostname: new URLSearchParams(location.search).get("name")
             || "browser",
         supports_wasm: true,
         supports_builtins: false,
+        resources: {
+            platform: "browser",
+            cpu_cores: navigator.hardwareConcurrency || 1,
+            memory_bytes: nav.deviceMemory ? nav.deviceMemory * 2 ** 30 : null,
+            gpu: adapter ? [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(" ") || null : null,
+        },
     });
 }
 
