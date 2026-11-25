@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     time::Duration,
 };
 
@@ -14,7 +14,10 @@ use protocol::{Capabilities, WorkUnit};
 use uuid::Uuid;
 
 mod shared;
-use shared::{SchedulerState, TaskDependency, is_valid_json_pointer};
+use shared::{
+    SchedulerState, TaskDependency, WorkflowDependencyInfo,
+    WorkflowTaskInfo, WorkflowValidationErrors, validate_workflow,
+};
 
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
@@ -62,8 +65,55 @@ impl Scheduler {
         tasks: Vec<WorkflowTask>,
         dependencies: Vec<WorkflowDependency>,
     ) -> Result<Vec<ScheduleEntry>, &'static str> {
-        let (task_indices, topological) =
-            validate_workflow(&tasks, &dependencies)?;
+        let task_info: Vec<_> = tasks
+            .iter()
+            .map(|task| WorkflowTaskInfo {
+                task_id: &task.task_id,
+                job_id: task.work.job_id,
+                estimates: task
+                    .estimates
+                    .iter()
+                    .map(|estimate| (estimate.worker_id, estimate.duration))
+                    .collect(),
+                parameters: task.work.parameters.as_ref(),
+            })
+            .collect();
+        let dependency_info: Vec<_> = dependencies
+            .iter()
+            .map(|dependency| WorkflowDependencyInfo {
+                from: &dependency.from,
+                to: &dependency.to,
+                communication_cost: dependency.communication_cost,
+                result_mapping: dependency
+                    .result_mapping
+                    .as_ref()
+                    .map(|mapping| (mapping.source.as_str(), mapping.target.as_str())),
+            })
+            .collect();
+        let validated = validate_workflow(
+            &task_info,
+            &dependency_info,
+            &WorkflowValidationErrors {
+                empty: "workflow must contain at least one task",
+                task_ids: "workflow task IDs must be nonempty and unique",
+                job_ids: "workflow task job IDs must be unique",
+                no_estimates: "every workflow task needs at least one processor estimate",
+                invalid_estimates: "processor estimates must be positive and unique per worker",
+                mismatched_workers: "every workflow task must have estimates for the same workers",
+                unknown_parent: "workflow dependency references an unknown parent task",
+                unknown_child: "workflow dependency references an unknown child task",
+                invalid_dependencies: "workflow dependencies must not be self-referential or duplicated",
+                invalid_mapping: "workflow result mappings must use valid JSON Pointers",
+                missing_mapping_target: "workflow result mapping target must exist in child parameters",
+                duplicate_mapping_target: "workflow result mapping targets must be unique per task",
+                cycle: "workflow dependencies must form a directed acyclic graph",
+            },
+        )?;
+        let task_indices: HashMap<_, _> = tasks
+            .iter()
+            .enumerate()
+            .map(|(index, task)| (task.task_id.as_str(), index))
+            .collect();
         if tasks.iter().any(|task| {
             self.state.target_workers.contains_key(&task.work.job_id)
                 || self
@@ -101,7 +151,7 @@ impl Scheduler {
         let mut end_times = vec![0_u64; tasks.len()];
         let mut processor_available = HashMap::<Uuid, u64>::new();
         let mut schedule = Vec::with_capacity(tasks.len());
-        for index in topological {
+        for index in validated.topological {
             let task = &tasks[index];
             let worker_id = task.estimates[0].worker_id;
             let duration = task.estimates[0].duration;
@@ -235,119 +285,6 @@ impl Scheduler {
     ) -> ReapedWork {
         self.state.reap_expired_excluding(pending_work)
     }
-}
-
-fn validate_workflow<'a>(
-    tasks: &'a [WorkflowTask],
-    dependencies: &[WorkflowDependency],
-) -> Result<(HashMap<&'a str, usize>, Vec<usize>), &'static str> {
-    if tasks.is_empty() {
-        return Err("workflow must contain at least one task");
-    }
-    let mut task_indices = HashMap::new();
-    let mut job_ids = HashSet::new();
-    let mut processors = None;
-    for (index, task) in tasks.iter().enumerate() {
-        if task.task_id.trim().is_empty()
-            || task_indices.insert(task.task_id.as_str(), index).is_some()
-        {
-            return Err("workflow task IDs must be nonempty and unique");
-        }
-        if !job_ids.insert(task.work.job_id) {
-            return Err("workflow task job IDs must be unique");
-        }
-        if task.estimates.is_empty() {
-            return Err(
-                "every workflow task needs at least one processor estimate",
-            );
-        }
-        let mut task_processors = HashSet::new();
-        for estimate in &task.estimates {
-            if estimate.duration == 0
-                || !task_processors.insert(estimate.worker_id)
-            {
-                return Err(
-                    "processor estimates must be positive and unique per worker",
-                );
-            }
-        }
-        if processors
-            .as_ref()
-            .is_some_and(|expected| *expected != task_processors)
-        {
-            return Err(
-                "every workflow task must have estimates for the same workers",
-            );
-        }
-        processors = Some(task_processors);
-    }
-
-    let mut edges = vec![Vec::new(); tasks.len()];
-    let mut indegrees = vec![0; tasks.len()];
-    let mut edge_set = HashSet::new();
-    let mut mapping_targets = HashSet::new();
-    for dependency in dependencies {
-        let Some(&from) = task_indices.get(dependency.from.as_str()) else {
-            return Err(
-                "workflow dependency references an unknown parent task",
-            );
-        };
-        let Some(&to) = task_indices.get(dependency.to.as_str()) else {
-            return Err("workflow dependency references an unknown child task");
-        };
-        if from == to || !edge_set.insert((from, to)) {
-            return Err(
-                "workflow dependencies must not be self-referential or duplicated",
-            );
-        }
-        if let Some(mapping) = &dependency.result_mapping {
-            if !is_valid_json_pointer(&mapping.source)
-                || !is_valid_json_pointer(&mapping.target)
-            {
-                return Err(
-                    "workflow result mappings must use valid JSON Pointers",
-                );
-            }
-            if tasks[to]
-                .work
-                .parameters
-                .as_ref()
-                .and_then(|parameters| parameters.pointer(&mapping.target))
-                .is_none()
-            {
-                return Err(
-                    "workflow result mapping target must exist in child parameters",
-                );
-            }
-            if !mapping_targets.insert((to, mapping.target.as_str())) {
-                return Err(
-                    "workflow result mapping targets must be unique per task",
-                );
-            }
-        }
-        edges[from].push(to);
-        indegrees[to] += 1;
-    }
-
-    let mut ready: VecDeque<_> = indegrees
-        .iter()
-        .enumerate()
-        .filter_map(|(index, degree)| (*degree == 0).then_some(index))
-        .collect();
-    let mut topological = Vec::with_capacity(tasks.len());
-    while let Some(parent) = ready.pop_front() {
-        topological.push(parent);
-        for &child in &edges[parent] {
-            indegrees[child] -= 1;
-            if indegrees[child] == 0 {
-                ready.push_back(child);
-            }
-        }
-    }
-    if topological.len() != tasks.len() {
-        return Err("workflow dependencies must form a directed acyclic graph");
-    }
-    Ok((task_indices, topological))
 }
 
 #[cfg(test)]

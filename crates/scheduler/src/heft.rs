@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     time::Duration,
 };
 
@@ -17,7 +17,10 @@ use protocol::{
 use uuid::Uuid;
 
 mod shared;
-use shared::{SchedulerState, TaskDependency, is_valid_json_pointer};
+use shared::{
+    SchedulerState, TaskDependency, WorkflowDependencyInfo, WorkflowTaskInfo,
+    WorkflowValidationErrors, validate_workflow,
+};
 
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
@@ -344,113 +347,58 @@ fn plan_heft(
     dependencies: &[HeftDependency],
     worker_loads: &HashMap<Uuid, u64>,
 ) -> Result<Vec<HeftScheduleEntry>, &'static str> {
-    if tasks.is_empty() {
-        return Err("HEFT workflow must contain at least one task");
-    }
-
-    let mut task_indices = HashMap::new();
-    let mut job_ids = HashSet::new();
-    let mut processor_ids = None;
-    for (index, task) in tasks.iter().enumerate() {
-        if task.task_id.trim().is_empty()
-            || task_indices.insert(task.task_id.as_str(), index).is_some()
-        {
-            return Err("HEFT task IDs must be nonempty and unique");
-        }
-        if !job_ids.insert(task.work.job_id) {
-            return Err("HEFT task job IDs must be unique");
-        }
-        if task.execution_times.is_empty() {
-            return Err(
-                "every HEFT task needs execution times for each processor",
-            );
-        }
-        let mut task_processors = HashSet::new();
-        for cost in &task.execution_times {
-            if cost.duration == 0 || !task_processors.insert(cost.worker_id) {
-                return Err(
-                    "HEFT execution times must be positive and unique per processor",
-                );
-            }
-        }
-        if processor_ids
-            .as_ref()
-            .is_some_and(|expected| *expected != task_processors)
-        {
-            return Err(
-                "every HEFT task must have costs for the same processors",
-            );
-        }
-        processor_ids = Some(task_processors);
-    }
-
-    let mut processor_ids: Vec<_> =
-        processor_ids.unwrap_or_default().into_iter().collect();
-    processor_ids.sort_unstable();
-    let mut edges = vec![Vec::<(usize, u64)>::new(); tasks.len()];
-    let mut parents = vec![Vec::<(usize, u64)>::new(); tasks.len()];
-    let mut edge_set = HashSet::new();
-    let mut mapping_targets = HashSet::new();
-    for dependency in dependencies {
-        let Some(&from) = task_indices.get(dependency.from.as_str()) else {
-            return Err("HEFT dependency references an unknown parent task");
-        };
-        let Some(&to) = task_indices.get(dependency.to.as_str()) else {
-            return Err("HEFT dependency references an unknown child task");
-        };
-        if from == to || !edge_set.insert((from, to)) {
-            return Err(
-                "HEFT dependencies must not be self-referential or duplicated",
-            );
-        }
-        if let Some(mapping) = &dependency.result_mapping {
-            if !is_valid_json_pointer(&mapping.source)
-                || !is_valid_json_pointer(&mapping.target)
-            {
-                return Err(
-                    "HEFT result mappings must use valid JSON Pointers",
-                );
-            }
-            if tasks[to]
-                .work
-                .parameters
-                .as_ref()
-                .and_then(|parameters| parameters.pointer(&mapping.target))
-                .is_none()
-            {
-                return Err(
-                    "HEFT result mapping target must exist in child parameters",
-                );
-            }
-            if !mapping_targets.insert((to, mapping.target.as_str())) {
-                return Err(
-                    "HEFT result mapping targets must be unique per task",
-                );
-            }
-        }
-        edges[from].push((to, dependency.communication_cost));
-        parents[to].push((from, dependency.communication_cost));
-    }
-
-    let mut indegrees: Vec<_> = parents.iter().map(Vec::len).collect();
-    let mut ready: VecDeque<_> = indegrees
+    let task_info: Vec<_> = tasks
         .iter()
-        .enumerate()
-        .filter_map(|(index, degree)| (*degree == 0).then_some(index))
+        .map(|task| WorkflowTaskInfo {
+            task_id: &task.task_id,
+            job_id: task.work.job_id,
+            estimates: task
+                .execution_times
+                .iter()
+                .map(|cost| (cost.worker_id, cost.duration))
+                .collect(),
+            parameters: task.work.parameters.as_ref(),
+        })
         .collect();
-    let mut topological = Vec::with_capacity(tasks.len());
-    while let Some(task) = ready.pop_front() {
-        topological.push(task);
-        for (child, _) in &edges[task] {
-            indegrees[*child] -= 1;
-            if indegrees[*child] == 0 {
-                ready.push_back(*child);
-            }
-        }
-    }
-    if topological.len() != tasks.len() {
-        return Err("HEFT dependencies must form a directed acyclic graph");
-    }
+    let dependency_info: Vec<_> = dependencies
+        .iter()
+        .map(|dependency| WorkflowDependencyInfo {
+            from: &dependency.from,
+            to: &dependency.to,
+            communication_cost: dependency.communication_cost,
+            result_mapping: dependency.result_mapping.as_ref().map(|mapping| {
+                (mapping.source.as_str(), mapping.target.as_str())
+            }),
+        })
+        .collect();
+    let validated = validate_workflow(
+        &task_info,
+        &dependency_info,
+        &WorkflowValidationErrors {
+            empty: "HEFT workflow must contain at least one task",
+            task_ids: "HEFT task IDs must be nonempty and unique",
+            job_ids: "HEFT task job IDs must be unique",
+            no_estimates: "every HEFT task needs execution times for each processor",
+            invalid_estimates: "HEFT execution times must be positive and unique per processor",
+            mismatched_workers: "every HEFT task must have costs for the same processors",
+            unknown_parent: "HEFT dependency references an unknown parent task",
+            unknown_child: "HEFT dependency references an unknown child task",
+            invalid_dependencies: "HEFT dependencies must not be self-referential or duplicated",
+            invalid_mapping: "HEFT result mappings must use valid JSON Pointers",
+            missing_mapping_target: "HEFT result mapping target must exist in child parameters",
+            duplicate_mapping_target: "HEFT result mapping targets must be unique per task",
+            cycle: "HEFT dependencies must form a directed acyclic graph",
+        },
+    )?;
+    let mut processor_ids: Vec<_> = tasks[0]
+        .execution_times
+        .iter()
+        .map(|cost| cost.worker_id)
+        .collect();
+    processor_ids.sort_unstable();
+    let edges = validated.edges;
+    let parents = validated.parents;
+    let topological = validated.topological;
 
     let execution_cost = |task_index: usize, worker_id: Uuid| {
         tasks[task_index]

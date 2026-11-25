@@ -8,6 +8,42 @@ use uuid::Uuid;
 
 use super::interface::{FailureDisposition, ReapedWork, ResultMapping};
 
+pub(super) struct WorkflowTaskInfo<'a> {
+    pub(super) task_id: &'a str,
+    pub(super) job_id: Uuid,
+    pub(super) estimates: Vec<(Uuid, u64)>,
+    pub(super) parameters: Option<&'a serde_json::Value>,
+}
+
+pub(super) struct WorkflowDependencyInfo<'a> {
+    pub(super) from: &'a str,
+    pub(super) to: &'a str,
+    pub(super) communication_cost: u64,
+    pub(super) result_mapping: Option<(&'a str, &'a str)>,
+}
+
+pub(super) struct WorkflowValidationErrors {
+    pub(super) empty: &'static str,
+    pub(super) task_ids: &'static str,
+    pub(super) job_ids: &'static str,
+    pub(super) no_estimates: &'static str,
+    pub(super) invalid_estimates: &'static str,
+    pub(super) mismatched_workers: &'static str,
+    pub(super) unknown_parent: &'static str,
+    pub(super) unknown_child: &'static str,
+    pub(super) invalid_dependencies: &'static str,
+    pub(super) invalid_mapping: &'static str,
+    pub(super) missing_mapping_target: &'static str,
+    pub(super) duplicate_mapping_target: &'static str,
+    pub(super) cycle: &'static str,
+}
+
+pub(super) struct ValidatedWorkflow {
+    pub(super) edges: Vec<Vec<(usize, u64)>>,
+    pub(super) parents: Vec<Vec<(usize, u64)>>,
+    pub(super) topological: Vec<usize>,
+}
+
 pub(super) struct SchedulerState {
     pub(super) queue: VecDeque<WorkUnit>,
     pub(super) in_flight: HashMap<Uuid, InFlight>,
@@ -19,6 +55,106 @@ pub(super) struct SchedulerState {
     pub(super) blocked_tasks: HashSet<Uuid>,
     pub(super) lease: Duration,
     pub(super) max_attempts: u32,
+}
+
+pub(super) fn validate_workflow<'a>(
+    tasks: &[WorkflowTaskInfo<'a>],
+    dependencies: &[WorkflowDependencyInfo<'_>],
+    errors: &WorkflowValidationErrors,
+) -> Result<ValidatedWorkflow, &'static str> {
+    if tasks.is_empty() {
+        return Err(errors.empty);
+    }
+
+    let mut task_indices = HashMap::new();
+    let mut job_ids = HashSet::new();
+    let mut workers = None;
+    for (index, task) in tasks.iter().enumerate() {
+        if task.task_id.trim().is_empty()
+            || task_indices.insert(task.task_id, index).is_some()
+        {
+            return Err(errors.task_ids);
+        }
+        if !job_ids.insert(task.job_id) {
+            return Err(errors.job_ids);
+        }
+        if task.estimates.is_empty() {
+            return Err(errors.no_estimates);
+        }
+        let mut task_workers = HashSet::new();
+        for (worker_id, duration) in &task.estimates {
+            if *duration == 0 || !task_workers.insert(*worker_id) {
+                return Err(errors.invalid_estimates);
+            }
+        }
+        if workers
+            .as_ref()
+            .is_some_and(|expected| *expected != task_workers)
+        {
+            return Err(errors.mismatched_workers);
+        }
+        workers = Some(task_workers);
+    }
+
+    let mut edges = vec![Vec::new(); tasks.len()];
+    let mut parents = vec![Vec::new(); tasks.len()];
+    let mut edge_set = HashSet::new();
+    let mut mapping_targets = HashSet::new();
+    for dependency in dependencies {
+        let Some(&from) = task_indices.get(dependency.from) else {
+            return Err(errors.unknown_parent);
+        };
+        let Some(&to) = task_indices.get(dependency.to) else {
+            return Err(errors.unknown_child);
+        };
+        if from == to || !edge_set.insert((from, to)) {
+            return Err(errors.invalid_dependencies);
+        }
+        if let Some((source, target)) = dependency.result_mapping {
+            if !is_valid_json_pointer(source) || !is_valid_json_pointer(target)
+            {
+                return Err(errors.invalid_mapping);
+            }
+            if tasks[to]
+                .parameters
+                .and_then(|parameters| parameters.pointer(target))
+                .is_none()
+            {
+                return Err(errors.missing_mapping_target);
+            }
+            if !mapping_targets.insert((to, target)) {
+                return Err(errors.duplicate_mapping_target);
+            }
+        }
+        edges[from].push((to, dependency.communication_cost));
+        parents[to].push((from, dependency.communication_cost));
+    }
+
+    let mut indegrees: Vec<_> = parents.iter().map(Vec::len).collect();
+    let mut ready: VecDeque<_> = indegrees
+        .iter()
+        .enumerate()
+        .filter_map(|(index, degree)| (*degree == 0).then_some(index))
+        .collect();
+    let mut topological = Vec::with_capacity(tasks.len());
+    while let Some(task) = ready.pop_front() {
+        topological.push(task);
+        for (child, _) in &edges[task] {
+            indegrees[*child] -= 1;
+            if indegrees[*child] == 0 {
+                ready.push_back(*child);
+            }
+        }
+    }
+    if topological.len() != tasks.len() {
+        return Err(errors.cycle);
+    }
+
+    Ok(ValidatedWorkflow {
+        edges,
+        parents,
+        topological,
+    })
 }
 
 pub(super) struct InFlight {
