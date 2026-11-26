@@ -409,7 +409,7 @@ Orange points mark successful drain completions, red points mark failures,
 and a dashed line marks the measurement-window boundary. Timeline positions
 use recorded wall-clock timestamps; latency values use monotonic elapsed time.
 
-The **Custom plot** section lets you pick X, left Y, an optional right Y,
+The **Custom plots** section lets you pick X, left Y, an optional right Y,
 and scatter, line, or bar style. Changes redraw the plot immediately in the
 browser, offline. Choose `workers` and `computation_median_seconds` for
 worker count versus computation time, or `task` on X for named workloads.
@@ -417,6 +417,9 @@ The task selector can restrict the plot to one workload. Numeric metrics
 include computation, throughput, latency, queue depth, CPU, and memory when
 available. Each point represents one completed run; missing values are
 skipped. The optional second Y-axis has an independent scale.
+Use **Add plot** to create as many independent plots as you need, and
+**Remove plot** to delete any plot. Plot selections last until the page is
+reloaded.
 
 Failed and partial experiments are supported: the report displays the saved
 experiment status, available samples, unfinished runs, and missing planned

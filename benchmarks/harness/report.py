@@ -182,8 +182,8 @@ def chart_data(identifier, figure):
 # JavaScript before it can display the report. Decompress after the first paint.
 CHART_SCRIPT = """
 <script>
-function initializeCustomPlot(rows, config) {
-    const get = id => document.getElementById(id);
+function initializeCustomPlot(container, rows, config) {
+    const get = role => container.querySelector(`[data-role="${role}"]`);
     const xSelect = get("metric-x");
     const ySelect = get("metric-y");
     const rightSelect = get("metric-right");
@@ -275,7 +275,7 @@ function initializeCustomPlot(rows, config) {
                 overlaying: "y", side: "right", showgrid: false
             };
         }
-        await Plotly.react("custom-plot", traces, layout, config);
+        await Plotly.react(get("custom-plot"), traces, layout, config);
         status.textContent = traces.length ? ""
             : "No measurements match this selection.";
     };
@@ -319,7 +319,29 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
         });
         await showTimeline();
         selector.disabled = selector.options.length === 0;
-        await initializeCustomPlot(read("custom-data"), config);
+        const rows = read("custom-data");
+        const plots = document.getElementById("custom-plots");
+        const template = document.getElementById("custom-plot-template");
+        const addPlot = async () => {
+            const container = template.content.firstElementChild
+                .cloneNode(true);
+            plots.appendChild(container);
+            const plot = container.querySelector('[data-role="custom-plot"]');
+            container.querySelector("button").addEventListener("click", () => {
+                Plotly.purge(plot);
+                container.remove();
+            });
+            try {
+                await initializeCustomPlot(container, rows, config);
+            } catch (error) {
+                container.querySelector('[data-role="custom-status"]')
+                    .textContent = "Could not draw plot: " + error;
+            }
+        };
+        const addButton = document.getElementById("add-custom-plot");
+        addButton.addEventListener("click", addPlot);
+        addButton.disabled = false;
+        await addPlot();
         status.textContent = "";
     } catch (error) {
         status.textContent = "Could not load charts: " + error;
@@ -389,24 +411,28 @@ def report(directory, output=None):
         "<p id='chart-status' role='status'>Loading interactive charts…</p>"
         "<noscript>Enable JavaScript to view interactive charts.</noscript>"
         "<div id='scaling' style='min-height:450px'></div>"
-        "<h2>Custom plot</h2>"
+        "<h2>Custom plots</h2>"
+        "<button id='add-custom-plot' type='button' disabled>Add plot</button>"
+        "<div id='custom-plots'></div>"
+        "<template id='custom-plot-template'><section>"
         "<fieldset><legend>Choose metrics</legend>"
-        "<label>X <select id='metric-x' disabled></select></label>"
-        "<label>Left Y <select id='metric-y' disabled></select></label>"
-        "<label>Right Y <select id='metric-right' disabled>"
+        "<label>X <select data-role='metric-x' disabled></select></label>"
+        "<label>Left Y <select data-role='metric-y' disabled></select></label>"
+        "<label>Right Y <select data-role='metric-right' disabled>"
         "<option value=''>None</option></select></label>"
-        "<label>Plot type <select id='metric-type' disabled>"
+        "<label>Plot type <select data-role='metric-type' disabled>"
         "<option value='scatter'>Scatter</option>"
         "<option value='line'>Line</option>"
         "<option value='bar'>Bar</option></select></label>"
-        "<label>Task <select id='metric-task' disabled>"
-        "<option value=''>All tasks</option></select></label></fieldset>"
+        "<label>Task <select data-role='metric-task' disabled>"
+        "<option value=''>All tasks</option></select></label>"
+        "<button type='button'>Remove plot</button></fieldset>"
         "<p>Each point is one completed run. Missing values are skipped. "
         "Time metrics ending in seconds use seconds. Right Y is optional; "
         "the two Y-axis scales are independent. Select task on X to compare "
         "named workloads.</p>"
-        "<p id='custom-status' role='status'></p>"
-        "<div id='custom-plot'></div>"
+        "<p data-role='custom-status' role='status'></p>"
+        "<div data-role='custom-plot'></div></section></template>"
         "<label for='run-selector'>Timeline run: </label>"
         f"<select id='run-selector' disabled>{options}</select>"
         "<div id='timeline' style='min-height:750px'></div>"
