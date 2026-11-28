@@ -8,6 +8,7 @@ experiment:
   # Clients start together and wait for each job before submitting another.
   load_model: closed_loop
   continue_on_job_failure: true
+  
   # choose exactly one stopping condition
   # for computation-heavy jobs:
   jobs_per_run: 128
