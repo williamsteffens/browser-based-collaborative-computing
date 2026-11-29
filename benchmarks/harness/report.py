@@ -16,7 +16,7 @@ from plotly.colors import qualitative
 from plotly.offline import get_plotlyjs
 from plotly.subplots import make_subplots
 
-from .results import summarize, summarize_system
+from .results import BREAKDOWN_PHASES, summarize, summarize_system
 
 
 def read_records(path):
@@ -228,6 +228,8 @@ def chart_data(identifier, figure):
 # JavaScript before it can display the report. Decompress after the first paint.
 CHART_SCRIPT = r"""
 <script>
+const DURATION_PHASES = __DURATION_PHASES__;
+
 function experimentReport(files) {
     const report = [...files].find(file => file.name === "report.html"
         && file.webkitRelativePath.split("/").length === 2);
@@ -239,6 +241,12 @@ function experimentReport(files) {
 
 function initializeReportPicker() {
     const reports = document.getElementById("report-picker");
+    if (window.location.protocol === "blob:") {
+        for (const link of document.querySelectorAll("a[data-artifact]")) {
+            link.href = new URL(link.getAttribute("href"),
+                                reports.dataset.baseUrl).href;
+        }
+    }
     reports.addEventListener("change", () => {
         const base = window.location.protocol === "blob:"
             ? reports.dataset.baseUrl : window.location.href;
@@ -423,6 +431,7 @@ function initializeCustomTable(container, rows) {
 }
 
 function latexFigure(traces, layout) {
+    const stacked = layout.barmode === "stack";
     const categories = [...new Set(traces.flatMap(trace => trace.x))];
     const categorical = categories.some(value => typeof value !== "number");
     const axisOptions = [
@@ -430,6 +439,7 @@ function latexFigure(traces, layout) {
         "scale only axis", "tick align=outside",
         "axis line style={black!50}", "tick style={black!50}",
         "font=\\small", "grid=major", "grid style={black!10}",
+        ...(stacked ? ["ybar stacked"] : []),
         `xlabel={${latexEscape(layout.xaxis.title.text)}}`,
         "legend style={draw=none, at={(0.5,-0.32)}, anchor=north, "
             + "legend columns=2, font=\\footnotesize}",
@@ -460,8 +470,10 @@ function latexFigure(traces, layout) {
         const style = [`color=series${index}`, "line width=1pt"];
         if (trace.type === "bar") {
             const bars = traces.filter(item => item.type === "bar");
-            const shift = (bars.indexOf(trace) - (bars.length - 1) / 2) * 10;
-            style.push("ybar", "bar width=9pt", `bar shift=${shift}pt`,
+            const shift = stacked ? 0
+                : (bars.indexOf(trace) - (bars.length - 1) / 2) * 10;
+            if (!stacked) style.push("ybar");
+            style.push("bar width=9pt", `bar shift=${shift}pt`,
                        `fill=series${index}!80`);
         } else {
             style.push(`mark=${["*", "square*", "triangle*", "diamond*"]
@@ -529,6 +541,46 @@ function taskAverageRows(rows, metrics) {
     });
 }
 
+function taskLabel(task) {
+    const samples = task.match(/^monte-carlo-(\d+)samples$/);
+    return samples ? Number(samples[1]).toLocaleString("en-US")
+        + " samples" : task;
+}
+
+function stackedDurationFigure(rows, task) {
+    const phases = Object.keys(DURATION_PHASES);
+    const fields = phases.map(phase => `breakdown_${phase}_mean_seconds`);
+    const selected = rows.filter(row => (!task || row.task === task)
+        && row.breakdown_samples > 0
+        && fields.every(field => Number.isFinite(row[field])));
+    const averaged = taskAverageRows(selected, fields);
+    const labels = averaged.map(row => `${taskLabel(row.task)} · ${row.browser}`
+        + ` · ${row.workers}p/${row.concurrent_clients}c`);
+    const colors = ["#a6cee3", "#6a8caf", "#cab2d6", "#33a6a6",
+        "#e6ab50", "#0072b2", "#63a375", "#cc79a7", "#b4bbc4"];
+    return {
+        traces: averaged.length ? phases.map((phase, index) => ({
+            type: "bar", name: DURATION_PHASES[phase], x: labels,
+            y: averaged.map(row => row[fields[index]]), yaxis: "y",
+            offsetgroup: "duration", marker: {color: colors[index]},
+            hovertemplate: "%{x}<br>%{fullData.name}: %{y:.5f} s<extra></extra>"
+        })) : [],
+        layout: {
+            barmode: "stack", height: 650,
+            margin: {t: 25, b: 220, l: 100, r: 30},
+            font: {family: "Georgia, Times New Roman, serif", size: 14,
+                   color: "#243343"},
+            paper_bgcolor: "white", plot_bgcolor: "white",
+            xaxis: {title: {text: "Task · runtime · providers/clients"},
+                    tickangle: -20, automargin: true},
+            yaxis: {title: {text: "Mean end-to-end job latency (s)"},
+                    gridcolor: "#e7ebef", rangemode: "tozero",
+                    automargin: true},
+            legend: {orientation: "h", y: -0.5, x: 0, font: {size: 12}}
+        }
+    };
+}
+
 function initializeCustomPlot(container, rows, config) {
     const get = role => container.querySelector(`[data-role="${role}"]`);
     const xSelect = get("metric-x");
@@ -578,6 +630,23 @@ function initializeCustomPlot(container, rows, config) {
         ? "computation_median_seconds" : "median_seconds";
     const colors = ["#0072b2", "#d55e00", "#009e73", "#cc79a7"];
     const draw = async () => {
+        const stacked = typeSelect.value === "stacked";
+        for (const control of [xSelect, ySelect, rightSelect]) {
+            control.disabled = stacked;
+        }
+        if (stacked) {
+            const figure = stackedDurationFigure(rows, taskSelect.value);
+            await Plotly.react(get("custom-plot"), figure.traces,
+                               figure.layout, config);
+            exportButton.disabled = !figure.traces.length;
+            status.textContent = figure.traces.length
+                ? "Mean phase durations over the same successful jobs; "
+                    + "completed repetitions have equal weight. Other "
+                    + "overhead includes result reporting and polling."
+                : "No complete phase timings. Rerun the benchmark with "
+                    + "the updated broker, providers, and harness.";
+            return;
+        }
         const average = xSelect.value === "task_average";
         const x = average ? "task" : xSelect.value;
         const metrics = [ySelect.value, rightSelect.value].filter(Boolean);
@@ -653,11 +722,7 @@ function initializeCustomPlot(container, rows, config) {
             const tasks = [...new Set(traces.flatMap(trace => trace.x))];
             layout.xaxis.tickmode = "array";
             layout.xaxis.tickvals = tasks;
-            layout.xaxis.ticktext = tasks.map(task => {
-                const samples = task.match(/^monte-carlo-(\d+)samples$/);
-                return samples ? Number(samples[1]).toLocaleString("en-US")
-                    + " samples" : task;
-            });
+            layout.xaxis.ticktext = tasks.map(taskLabel);
         }
         if (metrics.length === 2) {
             layout.yaxis2 = {
@@ -756,7 +821,7 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
     }
 }));
 </script>
-"""
+""".replace("__DURATION_PHASES__", json.dumps(BREAKDOWN_PHASES))
 
 
 REPORT_STYLE = """
@@ -849,6 +914,7 @@ td, th { padding: 12px 14px; border-bottom: 1px solid #e7ebef;
          white-space: nowrap; }
 td:first-child { font-family: ui-monospace, monospace; font-size: .78rem; }
 td:nth-child(n+3), th:nth-child(n+3) { text-align: right; }
+td.profile-links { text-align: left; }
 tbody tr:nth-child(even) { background: #f3f6f9; }
 tbody tr:hover { background: #eaf1f7; }
 .column-options { display: grid; gap: 10px 20px; padding: 16px 0;
@@ -898,9 +964,20 @@ def report(directory, output=None):
         cells = [escape(str(cell)) for cell in cells]
         cells[1] = (f'<span class="badge" data-state="{cells[1]}">'
                     f'{cells[1]}</span>')
+        folder = directory / run["name"]
+        profiles = sorted(folder.glob("provider-*-trace.json"))
+        profiles += sorted(folder.glob("provider-*-trace.error.log"))
+        links = []
+        for profile in profiles:
+            relative = Path(os.path.relpath(profile, output.parent)).as_posix()
+            links.append(f'<a href="{escape(quote(relative))}" data-artifact '
+                         f'target="_blank" rel="noopener" '
+                         f'title="{escape(str(profile.resolve()))}">'
+                         f'{escape(profile.name)}</a>')
         rows.append("<tr>" + "".join(
             f"<td>{cell}</td>" for cell in cells
-        ) + "</tr>")
+        ) + '<td class="profile-links">' + "<br>".join(links or ["—"])
+            + "</td></tr>")
     title = escape(manifest["config"]["name"])
     status = escape(manifest.get("status", "unknown"))
     error = escape(str(manifest.get("error", "")))
@@ -908,6 +985,11 @@ def report(directory, output=None):
     task_count = len(manifest["config"]["tasks"])
     runtimes = escape(", ".join(dict.fromkeys(run["browser"] for run in runs)))
     experiment_path = escape(str(directory.resolve()))
+    profiling_note = (
+        "<p class='help'>Chrome performance tracing was enabled. "
+        "These results include profiling overhead.</p>"
+        if manifest["config"]["providers"].get("chrome_trace") else ""
+    )
     available = [run for run in runs if run["samples"]]
     options = "".join(
         f'<option value="{index}">{escape(run["name"])}</option>'
@@ -946,6 +1028,8 @@ def report(directory, output=None):
         + report_picker(directory, output)
         + "</h1>"
         f"<p class='muted'>Experiment status: {status}. {error}</p>"
+        + profiling_note
+        +
         "<nav aria-label='Report sections'><a href='#overview'>Overview</a>"
         "<a href='#custom-plots-section'>Custom plots</a>"
         "<a href='#custom-tables-section'>Custom tables</a>"
@@ -983,7 +1067,9 @@ def report(directory, output=None):
         "<label>Plot type <select data-role='metric-type' disabled>"
         "<option value='scatter'>Scatter</option>"
         "<option value='line'>Line</option>"
-        "<option value='bar'>Bar</option></select></label>"
+        "<option value='bar'>Bar</option>"
+        "<option value='stacked'>Stacked average durations</option>"
+        "</select></label>"
         "<label>Task <select data-role='metric-task' disabled>"
         "<option value=''>All tasks</option></select></label>"
         "</fieldset>"
@@ -1051,13 +1137,17 @@ def report(directory, output=None):
         "<div id='timeline' style='min-height:750px'></div></div></section>"
         "<section class='panel' id='runs' aria-labelledby='runs-title'>"
         "<div class='section-heading'><div><h2 id='runs-title'>Runs</h2>"
-        "<p class='muted'>Completion status and recorded job counts.</p>"
+        "<p class='muted'>Completion status and recorded job counts. "
+        "Trace links open the saved JSON; hover for the full file path. "
+        "Use Load trace in Chrome DevTools → Performance to select that file."
+        "</p>"
         "</div></div><div class='table-scroll' tabindex='0' "
         "role='region' aria-label='Benchmark runs'>"
         "<table><thead><tr><th scope='col'>Run</th><th scope='col'>Status</th>"
         "<th scope='col'>Samples</th><th scope='col'>Failures</th>"
         "<th scope='col'>Window successes</th>"
-        "<th scope='col'>Drain successes</th></tr></thead><tbody>"
+        "<th scope='col'>Drain successes</th>"
+        "<th scope='col'>Profiles</th></tr></thead><tbody>"
         + "".join(rows) + "</tbody></table></div></section>"
         + "<footer>Generated from saved benchmark measurements. "
         "This report works offline.</footer></main>"

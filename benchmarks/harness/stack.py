@@ -2,6 +2,7 @@
 
 import socket
 import subprocess
+import sys
 import time
 from contextlib import ExitStack
 from urllib.parse import urlencode, urlsplit
@@ -22,6 +23,7 @@ class Stack:
         self.resources = ExitStack()
         self.processes = []
         self.browsers = []
+        self.traces = []
         self.resource_monitor = ResourceMonitor()
 
     def process(self, command, name):
@@ -157,6 +159,27 @@ class Stack:
                     "return document.querySelector('#status')?.textContent"
                 ) == "Waiting for work"
             ))
+
+    def start_traces(self):
+        if not self.config.providers.chrome_trace or self.browser != "chrome":
+            return
+        from .tracing import ChromeTrace
+
+        # Registered after browser cleanup so traces flush before browsers quit.
+        self.resources.callback(self.stop_traces)
+        for index, browser in enumerate(self.browsers, 1):
+            path = self.directory / f"provider-{index}-trace.json"
+            self.traces.append(ChromeTrace(browser, path))
+
+    def stop_traces(self):
+        while self.traces:
+            trace = self.traces.pop()
+            try:
+                trace.stop()
+            except Exception as error:
+                trace.path.with_suffix(".error.log").write_text(str(error))
+                print(f"Chrome trace failed: {trace.path}: {error}",
+                      file=sys.stderr, flush=True)
 
     def __exit__(self, *error):
         # Phases drain before normal teardown. Failures still close all owned

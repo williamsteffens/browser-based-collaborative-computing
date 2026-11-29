@@ -56,6 +56,7 @@ class Providers(Settings):
     browser_binary: str | None = None
     browser_arguments: list[str] = Field(default_factory=list)
     headless: bool = True
+    chrome_trace: bool = False
     binary: str = "target/release/provider"
 
     @property
@@ -110,6 +111,11 @@ class Providers(Settings):
             )
         if self.grid_url and not self.broker_url:
             raise ValueError("Grid requires a broker_url reachable from nodes")
+        if self.chrome_trace and (
+            self.grid_url or "browser" not in self.kind
+            or "chrome" not in self.browsers
+        ):
+            raise ValueError("chrome_trace requires a local Chrome provider")
         return self
 
 

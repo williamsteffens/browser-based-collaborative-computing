@@ -158,6 +158,7 @@ def phase(
 dependencies = {
     "locust",
     "selenium",
+    "websocket-client",
     "prometheus-client",
     "PyYAML",
     "pydantic",
@@ -262,12 +263,16 @@ def execute(config):
                         )
                     
                     # Measured phase
-                    samples = phase(
-                        config, task_data, run_directory, "measured",
-                        config.experiment.duration_seconds,
-                        stack, metrics, labels, clients,
-                        config.experiment.jobs_per_run,
-                    )
+                    stack.start_traces()
+                    try:
+                        samples = phase(
+                            config, task_data, run_directory, "measured",
+                            config.experiment.duration_seconds,
+                            stack, metrics, labels, clients,
+                            config.experiment.jobs_per_run,
+                        )
+                    finally:
+                        stack.stop_traces()
                     stats = json.loads(
                         (run_directory / "measured-locust.json").read_text()
                     )

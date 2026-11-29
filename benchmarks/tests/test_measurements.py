@@ -96,6 +96,40 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(result["computation_p95_seconds"], 0.2)
         self.assertIsNone(summarize([], 1)["computation_mean_seconds"])
 
+    def test_breakdown_means_use_one_complete_cohort_and_preserve_total(self):
+        sample = {
+            "success": True, "during_window": True, "latency_seconds": 2,
+            "computation_seconds": 0.2, "client_upload_seconds": 0.1,
+            "client_result_seconds": 0.1, "scheduling_latency_seconds": 0.1,
+            "phase_timings": {"startup_seconds": 0.1,
+                              "download_seconds": 0.1, "setup_seconds": 0.3,
+                              "output_upload_seconds": 0.1},
+        }
+        second = {**sample, "latency_seconds": 4, "computation_seconds": 1.2}
+        invalid = [
+            {**sample, "phase_timings": None},
+            {**sample, "success": False},
+            {**sample, "latency_seconds": 0.01},
+            {**sample, "phase_timings": {
+                **sample["phase_timings"], "setup_seconds": -1,
+            }},
+            {**sample, "client_result_seconds": float("nan")},
+        ]
+        result = summarize([sample, second, *invalid], 1)
+        self.assertEqual(result["breakdown_samples"], 2)
+        self.assertAlmostEqual(result["breakdown_computation_mean_seconds"],
+                               0.7)
+        total = sum(value for key, value in result.items()
+                    if key.startswith("breakdown_")
+                    and key.endswith("_mean_seconds")
+                    and key != "breakdown_latency_mean_seconds")
+        self.assertAlmostEqual(total, 3)
+        self.assertAlmostEqual(result["breakdown_latency_mean_seconds"], total)
+        self.assertEqual(summarize(invalid, 1)["breakdown_samples"], 0)
+        self.assertIsNone(summarize(invalid, 1)[
+            "breakdown_provider_setup_mean_seconds"
+        ])
+
     def test_scheduling_summary_includes_assigned_failed_jobs(self):
         samples = [
             {"success": success, "during_window": True,
@@ -146,7 +180,10 @@ class MeasurementTests(unittest.TestCase):
         metrics.snapshot.return_value = snapshot
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
-            with patch("benchmarks.harness.__main__.subprocess.Popen") as popen:
+            with (
+                patch("benchmarks.harness.__main__.subprocess.Popen") as popen,
+                patch("benchmarks.harness.__main__.prepare", return_value={}),
+            ):
                 process = popen.return_value
                 process.poll.side_effect = [None, 0, 0]
                 process.returncode = 0

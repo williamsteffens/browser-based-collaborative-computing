@@ -86,6 +86,8 @@ def run(plan_path):
                 "success": False, "error": None, "output_bytes": 0,
                 "scheduling_latency_seconds": None,
                 "computation_seconds": None,
+                "phase_timings": None, "client_upload_seconds": 0.0,
+                "client_result_seconds": None,
             }
             begin = time.perf_counter()
             self.job_deadline = (
@@ -99,9 +101,13 @@ def run(plan_path):
             try:
                 payload = plan["payload"]
                 if plan["measurement"]["include_uploads"]:
+                    upload_started = time.perf_counter()
                     payload = prepare(
                         plan["task"],
                         lambda path, data: self.call(path, raw=data).json(),
+                    )
+                    sample["client_upload_seconds"] = (
+                        time.perf_counter() - upload_started
                     )
                 submit_start = time.perf_counter()
                 job = self.call("/jobs", payload=payload).json()
@@ -125,10 +131,14 @@ def run(plan_path):
                 sample["computation_seconds"] = result.get(
                     "computation_seconds",
                 )
+                sample["phase_timings"] = result.get("phase_timings")
                 sample["terminal_seconds"] = time.perf_counter() - begin
                 sample["output_bytes"] = check_outcome(
                     plan["task"], result["outcome"],
                     lambda path: self.call(path).content,
+                )
+                sample["client_result_seconds"] = (
+                    time.perf_counter() - begin - sample["terminal_seconds"]
                 )
                 sample["success"] = "Completed" in status
                 if not sample["success"]:

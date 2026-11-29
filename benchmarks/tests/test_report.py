@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import unquote
 from pathlib import Path
 
 from benchmarks.harness.report import (
@@ -187,6 +188,22 @@ assert.deepEqual(taskAverageRows([], ["median_seconds"]), []);
         }))
         self.assertTrue(report(self.directory).exists())
 
+    def test_chrome_trace_links_and_profiling_label(self):
+        self.config["providers"]["chrome_trace"] = True
+        (self.directory / "manifest.json").write_text(json.dumps({
+            "config": self.config, "status": "complete",
+        }))
+        (self.finished / "provider-1-trace.json").write_text(
+            '{"traceEvents":[]}',
+        )
+        (self.finished / "provider-2-trace.json.part").write_text("incomplete")
+        html = report(self.directory).read_text()
+        self.assertIn('native-task-1w-1c-r1/provider-1-trace.json', html)
+        self.assertIn('target="_blank" rel="noopener"', html)
+        self.assertIn('>provider-1-trace.json</a>', html)
+        self.assertNotIn('provider-2-trace.json.part', html)
+        self.assertIn('These results include profiling overhead.', html)
+
     @unittest.skipUnless(shutil.which("node"), "Node.js is required")
     def test_folder_picker_only_opens_the_selected_experiment_report(self):
         helper = CHART_SCRIPT.split("<script>", 1)[1].split(
@@ -203,6 +220,31 @@ assert.throws(() => experimentReport([nested]), /No report.html/);
 assert.throws(() => experimentReport([]), /No report.html/);
 """
         subprocess.run(["node", "-e", script], check=True)
+
+    def test_report_dropdown_links_experiments_and_stays_current(self):
+        first = self.directory / 'first & experiment'
+        second = self.directory / 'second experiment'
+        for directory in (first, second):
+            directory.mkdir()
+            (directory / 'manifest.json').write_text(json.dumps({
+                'config': self.config, 'status': 'complete',
+            }))
+        first_report = report(first)
+        self.assertNotIn('second%20experiment', first_report.read_text())
+        second_report = report(second)
+        for path, other in [(first_report, second_report),
+                            (second_report, first_report)]:
+            html = path.read_text()
+            picker = re.search(
+                r"<select id='report-picker'[^>]*>(.*?)</select>", html,
+            ).group(1)
+            options = re.findall(r'<option value="([^"]+)"', picker)
+            destinations = [(path.parent / unquote(value)).resolve()
+                            for value in options]
+            self.assertIn(path.resolve(), destinations)
+            self.assertIn(other.resolve(), destinations)
+            self.assertEqual(picker.count(' selected'), 1)
+            self.assertIn('&amp;', picker)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required")
     def test_latex_table_exports_selected_columns_and_escaped_values(self):
@@ -225,6 +267,40 @@ assert.equal(tableValue(0.000000123, 3), "1.230e-7");
 assert.equal(tableValue(Infinity, 3), "—");
 assert.equal(tableValue(0, 3), "0");
 assert.equal(tableValue(128, 3), "128");
+"""
+        subprocess.run(["node", "-e", script], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_stacked_durations_average_repetitions_and_export_as_stacks(self):
+        helper = CHART_SCRIPT.split("<script>", 1)[1].split(
+            "function initializeCustomPlot", 1,
+        )[0]
+        script = helper + r"""
+const assert = require("node:assert/strict");
+const row = {
+    task: "small", browser: "chrome", workers: 1, concurrent_clients: 1,
+    repetition: 1, breakdown_samples: 10
+};
+const fields = Object.keys(DURATION_PHASES).map(
+    phase => `breakdown_${phase}_mean_seconds`);
+for (const field of fields) row[field] = 1;
+const second = {...row, repetition: 2};
+for (const field of fields) second[field] = 3;
+const result = stackedDurationFigure([
+    row, second, {...row, browser: "native"},
+    {...row, breakdown_samples: 0}, {...row, task: "other"}
+], "small");
+assert.equal(result.layout.barmode, "stack");
+assert.equal(result.traces.length, fields.length);
+assert.deepEqual(result.traces[0].y, [2, 1]);
+assert.equal(result.traces.reduce((sum, trace) => sum + trace.y[0], 0), 18);
+assert.equal(new Set(result.traces.map(trace => trace.offsetgroup)).size, 1);
+const tex = latexFigure(result.traces, result.layout);
+assert.ok(tex.includes("ybar stacked"));
+assert.equal(tex.split("bar shift=0pt").length - 1, fields.length * 2);
+assert.equal(stackedDurationFigure([{
+    ...row, breakdown_samples: 0
+}], "").traces.length, 0);
 """
         subprocess.run(["node", "-e", script], check=True)
 

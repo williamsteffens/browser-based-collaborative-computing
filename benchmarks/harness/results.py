@@ -6,6 +6,44 @@ import math
 import statistics
 
 
+BREAKDOWN_PHASES = {
+    "client_upload": "Client uploads",
+    "scheduling": "Scheduling",
+    "provider_startup": "Provider startup",
+    "provider_download": "Provider downloads",
+    "provider_setup": "Runtime setup",
+    "computation": "Execution",
+    "provider_output_upload": "Output uploads",
+    "client_result": "Client retrieval and validation",
+    "other_overhead": "Other overhead",
+}
+
+
+def duration_breakdown(sample):
+    """Use complete, nonoverlapping phases from the same successful job."""
+    provider = sample.get("phase_timings")
+    if not sample["success"] or not isinstance(provider, dict):
+        return None
+    phases = {
+        "client_upload": sample.get("client_upload_seconds"),
+        "scheduling": sample.get("scheduling_latency_seconds"),
+        "computation": sample.get("computation_seconds"),
+        "client_result": sample.get("client_result_seconds"),
+        **{f"provider_{name}": provider.get(f"{name}_seconds")
+           for name in ("startup", "download", "setup", "output_upload")},
+    }
+    latency = sample["latency_seconds"]
+    values = [latency, *phases.values()]
+    if any(not isinstance(value, (int, float)) or isinstance(value, bool)
+           or not math.isfinite(value) or value < 0 for value in values):
+        return None
+    remainder = latency - math.fsum(phases.values())
+    if remainder < -1e-6:
+        return None
+    phases["other_overhead"] = max(0.0, remainder)
+    return phases
+
+
 def read_samples(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
@@ -22,7 +60,23 @@ def summarize(samples, duration):
         sample["computation_seconds"] for sample in successes
         if sample.get("computation_seconds") is not None
     )
+    cohort = [(sample, phases) for sample in successes
+              if (phases := duration_breakdown(sample)) is not None]
+    breakdowns = [phases for _, phases in cohort]
+    breakdown = {
+        f"breakdown_{phase}_mean_seconds": (
+            statistics.mean(row[phase] for row in breakdowns)
+            if breakdowns else None
+        )
+        for phase in BREAKDOWN_PHASES
+    }
     return {
+        "breakdown_samples": len(breakdowns),
+        "breakdown_latency_mean_seconds": (
+            statistics.mean(sample["latency_seconds"] for sample, _ in cohort)
+            if cohort else None
+        ),
+        **breakdown,
         "computation_samples": len(computation),
         "computation_mean_seconds": (
             statistics.mean(computation) if computation else None
