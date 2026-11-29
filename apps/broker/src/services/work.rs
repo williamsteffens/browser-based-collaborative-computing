@@ -103,6 +103,9 @@ pub async fn complete(
     {
         return Err(ServiceError::InvalidRequest("invalid computation time"));
     }
+    if result.output.phase_timings.as_ref().is_some_and(|time| !time.valid()) {
+        return Err(ServiceError::InvalidRequest("invalid phase timings"));
+    }
     let job_id = result.output.job_id;
     tracing::debug!(%job_id, worker_id = %result.worker_id, work_id = %result.work_id,
         "result received");
@@ -230,6 +233,7 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
             let status = JobStatus::Failed(JobResult {
                 job_id: work.job_id,
                 computation_seconds: None,
+                phase_timings: None,
                 outcome: protocol::Outcome::HostError {
                     message: format!(
                         "lease expired after {} attempts",
@@ -275,6 +279,7 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
         let status = JobStatus::Failed(JobResult {
             job_id: work.job_id,
             computation_seconds: None,
+            phase_timings: None,
             outcome: protocol::Outcome::HostError {
                 message: format!(
                     "lease expired after {} attempts",
@@ -347,6 +352,7 @@ mod tests {
             output: JobResult {
                 job_id: work.job_id,
                 computation_seconds: None,
+                phase_timings: None,
                 outcome: protocol::Outcome::HostError {
                     message: "test failure".into(),
                     retryable: true,

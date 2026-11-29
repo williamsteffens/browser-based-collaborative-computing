@@ -106,6 +106,14 @@ Both providers report `computation_seconds` for the entry-point call, excluding
 compilation, initialization and transfer time. The browser preserves its worker
 identity on reload and checks for duplicated-tab identities before registering.
 
+WASI results also include `phase_timings`: `startup_seconds`,
+`download_seconds`, `setup_seconds`, and `output_upload_seconds`. Browser
+startup runs from Web Worker creation until its ready message, including
+module loading. Native startup measures dispatch to the blocking execution
+thread. Setup covers compilation, linking, and instantiation before entry;
+downloads and stdout/stderr uploads are timed separately. Durations use local
+monotonic clocks and do not require clock synchronization across hosts.
+
 ### Start N providers with Python
 
 From the repository root:

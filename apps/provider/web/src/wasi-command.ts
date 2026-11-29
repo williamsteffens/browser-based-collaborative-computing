@@ -4,7 +4,7 @@ import { createCli, ComponentExit } from "@bytecodealliance/preview2-shim/cli";
 import { Exit, WASI_MODULE, Wasi } from "./wasi";
 import { bound_memory } from "./wasm-memory";
 import { is_command_failure } from "./command-result";
-import type { BlobRef, Outcome, WorkUnit } from "./protocol";
+import type { BlobRef, Outcome, PhaseTimings, WorkUnit } from "./protocol";
 
 export class ResourceLimit extends Error {}
 
@@ -37,9 +37,11 @@ async function download(path: string, limit: number): Promise<Uint8Array> {
 export async function execute_command(
     work: WorkUnit, worker_id: string,
     record_time: (seconds: number) => void,
+    timings: PhaseTimings,
 ): Promise<Outcome> {
     const execution = work.execution;
     if (execution.kind !== "wasi_command") throw new Error("Expected command");
+    const download_started = performance.now();
     const bytes = await download(
         `/modules/${encodeURIComponent(execution.module_hash)}`, 16 * 1024 ** 2,
     );
@@ -50,6 +52,8 @@ export async function execute_command(
     if (execution.stdin && input.length !== execution.stdin.size) {
         throw new Error("Truncated stdin");
     }
+    timings.download_seconds = (performance.now() - download_started) / 1000;
+    const setup_started = performance.now();
     let input_offset = 0;
     const output = (limit: number) => {
         const chunks: Uint8Array[] = [];
@@ -95,6 +99,7 @@ export async function execute_command(
         if (memory instanceof WebAssembly.Memory) wasi.memory = memory;
         if (typeof _start !== "function") throw new Error("Missing _start export");
         const started = performance.now();
+        timings.setup_seconds = (started - setup_started) / 1000;
         try {
             _start();
         } catch (error) {
@@ -153,6 +158,7 @@ export async function execute_command(
                 ))?.[1] as { run(): void } | undefined;
                 if (!entry) throw new Error("Missing WASI command entry point");
                 const started = performance.now();
+                timings.setup_seconds = (started - setup_started) / 1000;
                 try {
                     entry.run();
                 } finally {
@@ -180,9 +186,13 @@ export async function execute_command(
         if (!response.ok) throw new Error(`Upload failed: ${response.status}`);
         return response.json();
     };
+    const upload_started = performance.now();
+    const stdout_ref = await upload("stdout", stdout.bytes());
+    const stderr_ref = await upload("stderr", stderr.bytes());
+    timings.output_upload_seconds = (performance.now() - upload_started) / 1000;
     return {
         kind: "exited", exit_code,
-        stdout: await upload("stdout", stdout.bytes()),
-        stderr: await upload("stderr", stderr.bytes()),
+        stdout: stdout_ref,
+        stderr: stderr_ref,
     };
 }

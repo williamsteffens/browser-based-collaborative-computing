@@ -1,5 +1,5 @@
 use anyhow::Context;
-use protocol::{Execution, Outcome, WorkUnit};
+use protocol::{Execution, Outcome, PhaseTimings, WorkUnit};
 use runtime::ComputeRuntime;
 use std::time::Instant;
 use transport::ProviderTransport;
@@ -11,6 +11,7 @@ pub async fn execute(
     work: &WorkUnit,
     worker_id: Uuid,
     computation_seconds: &mut Option<f64>,
+    phase_timings: &mut PhaseTimings,
 ) -> anyhow::Result<Outcome> {
     *computation_seconds = None;
     match &work.execution {
@@ -31,34 +32,45 @@ pub async fn execute(
             stdin,
             wasi_version,
         } => {
+            let download_started = Instant::now();
             let bytes = broker.fetch_module(module_hash).await?;
             let input = match stdin {
                 Some(blob) => broker.fetch_blob(blob).await?,
                 None => Vec::new(),
             };
+            phase_timings.download_seconds =
+                download_started.elapsed().as_secs_f64();
             let args = args.clone();
             let limits = work.limits.clone();
             let wasi_version = *wasi_version;
-            let output = tokio::task::spawn_blocking(move || {
-                crate::wasi_engine::run_version(
+            let dispatched = Instant::now();
+            let (startup, output) = tokio::task::spawn_blocking(move || {
+                let startup = dispatched.elapsed().as_secs_f64();
+                let output = crate::wasi_engine::run_version(
                     &bytes,
                     &args,
                     input,
                     &limits,
                     wasi_version,
-                )
+                )?;
+                Ok::<_, anyhow::Error>((startup, output))
             })
             .await??;
             *computation_seconds = output.computation_seconds;
+            phase_timings.startup_seconds = startup;
+            phase_timings.setup_seconds = output.setup_seconds;
             if let Some(failure) = output.failure {
                 return Ok(failure);
             }
+            let upload_started = Instant::now();
             let stdout = broker
                 .upload_output(worker_id, work.id, "stdout", output.stdout)
                 .await?;
             let stderr = broker
                 .upload_output(worker_id, work.id, "stderr", output.stderr)
                 .await?;
+            phase_timings.output_upload_seconds =
+                upload_started.elapsed().as_secs_f64();
             Ok(Outcome::Exited {
                 exit_code: output.exit_code,
                 stdout,
@@ -108,6 +120,7 @@ mod tests {
             &work,
             Uuid::new_v4(),
             &mut None,
+            &mut PhaseTimings::default(),
         )
         .await
         .unwrap();
@@ -125,6 +138,7 @@ mod tests {
             &work,
             Uuid::new_v4(),
             &mut None,
+            &mut PhaseTimings::default(),
         )
         .await
         .unwrap_err();

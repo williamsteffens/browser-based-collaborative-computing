@@ -136,7 +136,10 @@ workloads are development-only and cannot be submitted. `args`, `stdin`, and
 and WASI version for capability matching.
 
 Results include `worker_id`, `work_id`, `job_id`, a typed `outcome`, and optional
-`computation_seconds`. Legacy job and result fields are not the merged API.
+`computation_seconds` and `phase_timings`. Phase timings contain provider
+startup, download, setup, and output-upload durations in seconds. All values
+must be finite and nonnegative. Older results may omit these timings.
+Legacy job and result fields are not the merged API.
 
 Successful values and exit code 0 complete a job. Nonzero exits, traps,
 timeouts, resource limits and nonretryable host errors fail it permanently.

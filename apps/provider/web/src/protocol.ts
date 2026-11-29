@@ -42,6 +42,14 @@ export interface WorkResult {
     job_id: string;
     outcome: Outcome;
     computation_seconds?: number | null;
+    phase_timings?: PhaseTimings;
+}
+
+export interface PhaseTimings {
+    startup_seconds: number;
+    download_seconds: number;
+    setup_seconds: number;
+    output_upload_seconds: number;
 }
 
 export function successful(outcome: Outcome): boolean {

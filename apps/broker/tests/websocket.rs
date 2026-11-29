@@ -87,6 +87,7 @@ async fn provider_completes_a_job_over_websocket() {
                     stderr,
                 },
                 computation_seconds: Some(0.001),
+                phase_timings: None,
             },
         })
         .await

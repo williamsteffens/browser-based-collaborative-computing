@@ -300,6 +300,14 @@ async fn wasi_outputs_are_assignment_scoped_and_nonzero_exit_is_terminal() {
     result["outcome"]["stdout"] = input;
     let invalid = post_json(app.clone(), "/results", result.clone()).await;
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    let mut invalid_timings = result.clone();
+    invalid_timings["outcome"]["stdout"] = blobs[0].clone();
+    invalid_timings["phase_timings"] = json!({
+        "startup_seconds": 0, "download_seconds": 0,
+        "setup_seconds": -1, "output_upload_seconds": 0,
+    });
+    let invalid_phases = post_json(app.clone(), "/results", invalid_timings).await;
+    assert_eq!(invalid_phases.status(), StatusCode::BAD_REQUEST);
     result["outcome"]["stdout"] = blobs[0].clone();
     let accepted = post_json(app.clone(), "/results", result.clone()).await;
     assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
@@ -532,6 +540,9 @@ async fn preview1_jobs_pass_input_and_output_blobrefs_through() {
         "outcome": {"kind": "exited", "exit_code": 0,
             "stdout": outputs[0], "stderr": outputs[1]},
         "computation_seconds": 0.002,
+        "phase_timings": {"startup_seconds": 0.001,
+            "download_seconds": 0.003, "setup_seconds": 0.004,
+            "output_upload_seconds": 0.005},
     })).await.status(), StatusCode::NO_CONTENT);
     let response = app
         .clone()
@@ -545,6 +556,7 @@ async fn preview1_jobs_pass_input_and_output_blobrefs_through() {
         .unwrap();
     let status = response_json(response).await;
     assert_eq!(status["Completed"]["outcome"]["stdout"], outputs[0]);
+    assert_eq!(status["Completed"]["phase_timings"]["setup_seconds"], 0.004);
     let response = app
         .oneshot(
             Request::builder()

@@ -79,12 +79,14 @@ async fn main() -> anyhow::Result<()> {
                 Ok(Some(work)) => {
                     println!("executing job {}", work.job_id);
                     let mut computation_seconds = None;
+                    let mut phase_timings = protocol::PhaseTimings::default();
                     let execution = compute::execute(
                         runtime.as_ref(),
                         broker.as_ref(),
                         &work,
                         registration.worker_id,
                         &mut computation_seconds,
+                        &mut phase_timings,
                     );
                     let outcome = {
                         tokio::pin!(execution);
@@ -120,6 +122,7 @@ async fn main() -> anyhow::Result<()> {
                             job_id: work.job_id,
                             outcome,
                             computation_seconds,
+                            phase_timings: Some(phase_timings),
                         },
                     });
 

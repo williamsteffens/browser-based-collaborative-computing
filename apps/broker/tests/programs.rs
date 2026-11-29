@@ -193,6 +193,7 @@ async fn program_runs_forward_args_stdin_and_return_stdout_and_exit_status() {
                         stderr: stderr.clone(),
                     },
                     computation_seconds: None,
+                    phase_timings: None,
                 },
             },
         )

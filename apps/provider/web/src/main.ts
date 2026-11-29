@@ -53,12 +53,14 @@ async function register(): Promise<void> {
 }
 
 function execute(work: WorkUnit): Promise<WorkResult> {
+    const startup_started = performance.now();
     worker ??= new Worker(new URL("./wasm-worker.ts", import.meta.url), {
         type: "module",
     });
     return new Promise((resolve) => {
         const finish = (
-            output: Pick<WorkResult, "outcome" | "computation_seconds">,
+            output: Pick<WorkResult,
+                "outcome" | "computation_seconds" | "phase_timings">,
         ) => {
             clearTimeout(timeout);
             worker?.terminate();
@@ -78,11 +80,22 @@ function execute(work: WorkUnit): Promise<WorkResult> {
         const timeout = setTimeout(() => {
             fail({ kind: "timed_out" });
         }, work.limits.timeout_ms);
-        worker!.onmessage = (event) => finish(event.data);
+        let startup_seconds = 0;
+        worker!.onmessage = (event) => {
+            if (event.data.kind === "ready") {
+                startup_seconds = (performance.now() - startup_started) / 1000;
+                worker!.postMessage({ work, worker_id });
+            } else {
+                const output = event.data;
+                if (output.phase_timings) {
+                    output.phase_timings.startup_seconds = startup_seconds;
+                }
+                finish(output);
+            }
+        };
         worker!.onerror = (event) => fail({
             kind: "host_error", message: event.message, retryable: false,
         });
-        worker!.postMessage({ work, worker_id });
     });
 }
 

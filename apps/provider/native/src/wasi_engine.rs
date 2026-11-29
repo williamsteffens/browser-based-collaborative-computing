@@ -28,6 +28,7 @@ impl WasiView for State {
 
 pub struct CommandOutput {
     pub computation_seconds: Option<f64>,
+    pub setup_seconds: f64,
     pub exit_code: u32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -51,6 +52,7 @@ pub fn run_version(
     limits: &ExecutionLimits,
     version: WasiVersion,
 ) -> Result<CommandOutput> {
+    let setup_started = std::time::Instant::now();
     anyhow::ensure!(limits.valid(), "invalid command limits");
     let mut config = Config::new();
     config.wasm_component_model(true).epoch_interruption(true);
@@ -106,6 +108,7 @@ pub fn run_version(
     store.limiter(|state| &mut state.limits);
     store.set_epoch_deadline(1);
     let mut computation_seconds = None;
+    let mut setup_seconds = 0.0;
     let result = thread::scope(|scope| {
         let (done, timer) = mpsc::channel::<()>();
         let engine = &engine;
@@ -128,6 +131,8 @@ pub fn run_version(
                 let entry =
                     instance.get_typed_func::<(), ()>(&mut store, "_start")?;
                 let started = std::time::Instant::now();
+                setup_seconds =
+                    started.duration_since(setup_started).as_secs_f64();
                 let result = entry.call(&mut store, ());
                 computation_seconds = Some(started.elapsed().as_secs_f64());
                 result?;
@@ -140,6 +145,8 @@ pub fn run_version(
                     Command::instantiate(&mut store, component, &linker)?;
                 let entry = command.wasi_cli_run();
                 let started = std::time::Instant::now();
+                setup_seconds =
+                    started.duration_since(setup_started).as_secs_f64();
                 let result = entry.call_run(&mut store);
                 computation_seconds = Some(started.elapsed().as_secs_f64());
                 Ok::<_, anyhow::Error>(if result?.is_ok() { 0 } else { 1 })
@@ -190,6 +197,7 @@ pub fn run_version(
         stderr: stderr.to_vec(),
         failure,
         computation_seconds,
+        setup_seconds,
     })
 }
 
