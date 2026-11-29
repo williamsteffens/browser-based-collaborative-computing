@@ -61,6 +61,7 @@ async fn main() -> anyhow::Result<()> {
                 Ok(()) => {
                     println!("result submitted");
                     pending = None;
+                    continue;
                 }
 
                 Err(error) if error.is_conflict() => {

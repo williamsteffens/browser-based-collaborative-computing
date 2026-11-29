@@ -107,6 +107,8 @@ async function run(): Promise<void> {
                 element("failed").textContent = String(failed);
                 element("job").textContent = "—";
                 pending = undefined;
+                element("error").textContent = "";
+                continue;
             } else if (!registered) {
                 element("status").textContent = "Connecting";
                 await register();
