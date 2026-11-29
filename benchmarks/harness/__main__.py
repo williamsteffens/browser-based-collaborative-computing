@@ -310,6 +310,13 @@ def execute(config):
     finally:
         manifest["finished_at"] = time.time()
         manifest_path.write_text(json.dumps(manifest, indent=4))
+        try:
+            from .report import report
+
+            print(f"Report: {report(directory)}", flush=True)
+        except Exception as error:
+            print(f"Could not generate report: {error}", file=sys.stderr,
+                  flush=True)
         # Give Prometheus time to scrape final values before exporter shutdown.
         if metrics is not None:
             try:

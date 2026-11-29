@@ -317,6 +317,45 @@ class LoadTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_report_failure_preserves_benchmark_failure_and_cleanup(self):
+        data = configuration()
+        with tempfile.TemporaryDirectory() as directory:
+            data["output"] = {"directory": directory}
+            config = Experiment.model_validate(data)
+            with (
+                patch.object(harness, "Stack") as stack_class,
+                patch.object(harness, "Metrics") as metrics_class,
+                patch("benchmarks.harness.report.report",
+                      side_effect=ValueError("report unavailable")) as report,
+            ):
+                stack_class.return_value.__enter__.side_effect = (
+                    RuntimeError("provider unavailable")
+                )
+                with self.assertRaisesRegex(RuntimeError,
+                                            "provider unavailable"):
+                    harness.execute(config)
+                report.assert_called_once()
+                metrics_class.return_value.close.assert_called_once()
+
+    def test_interruption_also_generates_a_report(self):
+        data = configuration()
+        with tempfile.TemporaryDirectory() as directory:
+            data["output"] = {"directory": directory}
+            config = Experiment.model_validate(data)
+            with patch.object(harness, "Stack") as stack_class, patch.object(
+                harness, "Metrics",
+            ):
+                stack_class.return_value.__enter__.side_effect = (
+                    KeyboardInterrupt()
+                )
+                with self.assertRaises(KeyboardInterrupt):
+                    harness.execute(config)
+            output = next(Path(directory).iterdir())
+            self.assertTrue((output / "report.html").is_file())
+            self.assertEqual(json.loads(
+                (output / "manifest.json").read_text(),
+            )["status"], "interrupted")
+
     def test_undrained_warmup_prevents_measurement(self):
         data = configuration()
         data["experiment"]["warmup_seconds"] = 0.1
@@ -337,6 +376,7 @@ class ExecutionTests(unittest.TestCase):
             manifest_path = next(Path(directory).glob("*/manifest.json"))
             self.assertEqual(json.loads(manifest_path.read_text())["status"],
                              "failed")
+            self.assertTrue((manifest_path.parent / "report.html").is_file())
 
     def test_matrix_warmup_and_summaries(self):
         data = configuration()
@@ -391,6 +431,8 @@ class ExecutionTests(unittest.TestCase):
                 (experiment_dir / "manifest.json").read_text(),
             )
             self.assertEqual(manifest["status"], "complete")
+            html = (experiment_dir / "report.html").read_text()
+            self.assertIn("Experiment status: complete", html)
         self.assertEqual([event[0] for event in events],
                          ["warmup", "measured"] * 24)
         self.assertTrue(all(event[2] is None for event in events[::2]))

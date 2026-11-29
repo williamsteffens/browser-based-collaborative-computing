@@ -114,8 +114,17 @@ def scaling_chart(runs):
                 showlegend=column == 1, marker={"color": color},
                 hovertemplate="%{text}<br>Workers: %{x}<br>%{y}<extra></extra>",
             ), row=1, col=column)
-    figure.update_xaxes(title_text="Workers", dtick=1)
-    figure.update_layout(title="Completed measurements", height=450)
+    figure.update_xaxes(title_text="Providers", dtick=1,
+                        gridcolor="#e7ebef", automargin=True)
+    figure.update_yaxes(gridcolor="#e7ebef", automargin=True)
+    figure.update_annotations(font_size=13)
+    figure.update_layout(
+        height=500, paper_bgcolor="white", plot_bgcolor="white",
+        font={"family": "Arial, sans-serif", "size": 12,
+              "color": "#465d73"},
+        margin={"t": 45, "b": 120, "l": 50, "r": 25},
+        legend={"orientation": "h", "y": -0.3, "font": {"size": 10}},
+    )
     return figure
 
 
@@ -161,7 +170,17 @@ def timeline_chart(run):
                     line={"dash": "dash", "color": "gray"},
                 )
         figure.update_layout(title=f"Timelines: {run['name']}")
-    figure.update_layout(height=750)
+    figure.update_layout(
+        height=750, paper_bgcolor="white", plot_bgcolor="white",
+        font={"family": "Arial, sans-serif", "size": 12,
+              "color": "#465d73"},
+        title_font_size=13,
+        margin={"t": 90, "b": 110, "l": 60, "r": 25},
+        legend={"orientation": "h", "y": -0.15},
+    )
+    figure.update_annotations(font_size=13)
+    figure.update_xaxes(gridcolor="#e7ebef", automargin=True)
+    figure.update_yaxes(gridcolor="#e7ebef", automargin=True)
     figure.update_xaxes(title_text="Seconds since measurement start")
     figure.update_yaxes(title_text="Latency (s)", row=1, col=1)
     figure.update_yaxes(title_text="Successes", row=2, col=1)
@@ -180,8 +199,303 @@ def chart_data(identifier, figure):
 
 # Keep the report self-contained without making the HTML parser read 5 MB of
 # JavaScript before it can display the report. Decompress after the first paint.
-CHART_SCRIPT = """
+CHART_SCRIPT = r"""
 <script>
+function experimentReport(files) {
+    const report = [...files].find(file => file.name === "report.html"
+        && file.webkitRelativePath.split("/").length === 2);
+    if (!report) throw new Error("No report.html in the selected folder. "
+        + "Generate it with python -m benchmarks.harness.report "
+        + "PATH_TO_EXPERIMENT, then choose the folder again.");
+    return report;
+}
+
+function initializeReportPicker() {
+    const picker = document.getElementById("experiment-folder");
+    const status = document.getElementById("experiment-status");
+    document.getElementById("choose-experiment").addEventListener(
+        "click", () => picker.click()
+    );
+    picker.addEventListener("change", async () => {
+        if (!picker.files.length) return;
+        try {
+            status.textContent = "Opening experiment report…";
+            const source = await experimentReport(picker.files).text();
+            const url = URL.createObjectURL(new Blob(
+                [source], {type: "text/html;charset=utf-8"}
+            ));
+            window.location.assign(url);
+        } catch (error) {
+            status.textContent = String(error.message || error);
+        } finally {
+            picker.value = "";
+        }
+    });
+}
+
+function latexEscape(value) {
+    const escapes = {
+        "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}",
+        "$": "\\$", "&": "\\&", "#": "\\#", "_": "\\_",
+        "%": "\\%", "~": "\\textasciitilde{}",
+        "^": "\\textasciicircum{}"
+    };
+    return String(value).replace(/[\\{}$&#_%~^]/g, char => escapes[char]);
+}
+
+function metricLabel(field) {
+    return ({
+        task: "Task", browser: "Runtime", workers: "Providers",
+        concurrent_clients: "Clients", repetition: "Repetition", name: "Run",
+        median_seconds: "Median job latency (s)",
+        p95_seconds: "95th-percentile job latency (s)",
+        computation_median_seconds: "Median computation time (s)",
+        computation_mean_seconds: "Mean computation time (s)",
+        computation_p95_seconds: "95th-percentile computation time (s)",
+        throughput_jobs_per_second: "Throughput (jobs/s)",
+        failure_rate: "Failure rate"
+    }[field] || field.replaceAll("_", " "));
+}
+
+function downloadText(text, filename) {
+    const url = URL.createObjectURL(new Blob(
+        [text], {type: "text/plain;charset=utf-8"}
+    ));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function tableValue(value, precision) {
+    if (value == null || (typeof value === "number"
+                         && !Number.isFinite(value))) return "—";
+    if (typeof value !== "number") return String(value);
+    if (Number.isInteger(value)) return String(value);
+    return value !== 0 && Math.abs(value) < 10 ** -precision
+        ? value.toExponential(precision) : value.toFixed(precision);
+}
+
+function latexTable(rows, columns, caption, precision) {
+    const alignment = columns.map(field => rows.some(row =>
+        typeof row[field] === "number") ? "r" : "l").join("");
+    const lines = [
+        "% Preamble: \\usepackage{booktabs}",
+        "% Preamble: \\usepackage[table]{xcolor}",
+        "% Preamble: \\usepackage{graphicx}",
+        "% Include with \\input{benchmark-table.tex}.",
+        "\\begin{table}[htbp]", "\\centering", "\\small", "\\begingroup",
+        "\\rowcolors{2}{gray!7}{white}",
+        "\\resizebox{\\linewidth}{!}{%",
+        `\\begin{tabular}{@{}${alignment}@{}}`, "\\toprule",
+        columns.map(field => latexEscape(metricLabel(field))).join(" & ")
+            + " \\\\", "\\midrule"
+    ];
+    for (const row of rows) {
+        lines.push(columns.map(field => {
+            const value = tableValue(row[field], precision);
+            return value === "—" ? "--" : latexEscape(value);
+        }).join(" & ") + " \\\\");
+    }
+    lines.push("\\bottomrule", "\\end{tabular}%", "}", "\\endgroup",
+               `\\caption{${latexEscape(caption)}}`,
+               "\\label{tab:benchmark-results}", "\\end{table}");
+    return lines.join("\n") + "\n";
+}
+
+function initializeCustomTable(container, rows) {
+    const get = role => container.querySelector(`[data-role="${role}"]`);
+    const fields = [...new Set(rows.flatMap(row => Object.keys(row)))];
+    const dimensions = ["task", "browser", "workers", "concurrent_clients"];
+    const columns = get("table-columns");
+    const defaults = [...dimensions, "computation_median_seconds",
+        "median_seconds", "throughput_jobs_per_second", "failure_rate"];
+    const numeric = fields.filter(field => rows.some(row =>
+        typeof row[field] === "number"));
+    const ordered = [...dimensions, "repetition", ...fields.filter(field =>
+        ![...dimensions, "repetition"].includes(field))]
+        .filter(field => fields.includes(field));
+    for (const field of ordered) {
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = field;
+        checkbox.checked = defaults.includes(field);
+        label.append(checkbox, document.createTextNode(metricLabel(field)));
+        columns.append(label);
+    }
+    for (const field of ["task", "browser"]) {
+        for (const value of new Set(rows.map(row => row[field]))) {
+            get(`table-${field}`).add(new Option(value, value));
+        }
+    }
+    let selectedRows = [], selectedColumns = [];
+    const render = () => {
+        const average = get("table-view").value === "average";
+        const repetition = columns.querySelector('[value="repetition"]');
+        if (repetition) repetition.disabled = average;
+        selectedColumns = [...columns.querySelectorAll("input:checked")]
+            .filter(input => !input.disabled).map(input => input.value);
+        selectedRows = (average ? taskAverageRows(rows,
+            numeric.filter(field => field !== "repetition")) : rows)
+            .filter(row => ["task", "browser"].every(field =>
+                !get(`table-${field}`).value
+                || row[field] === get(`table-${field}`).value));
+        const precision = Number(get("table-precision").value);
+        const table = get("table-preview");
+        table.replaceChildren();
+        const head = table.createTHead().insertRow();
+        for (const field of selectedColumns) {
+            const cell = document.createElement("th");
+            cell.scope = "col";
+            cell.textContent = metricLabel(field);
+            cell.className = numeric.includes(field) ? "number" : "text";
+            head.append(cell);
+        }
+        const body = table.createTBody();
+        for (const row of selectedRows) {
+            const tr = body.insertRow();
+            for (const field of selectedColumns) {
+                const cell = tr.insertCell();
+                cell.textContent = tableValue(row[field], precision);
+                cell.className = numeric.includes(field) ? "number" : "text";
+            }
+        }
+        get("table-caption-preview").textContent = get("table-caption").value;
+        get("table-export").disabled = !selectedRows.length
+            || !selectedColumns.length;
+        get("table-status").textContent = !selectedColumns.length
+            ? "Select at least one column." : !selectedRows.length
+                ? "No completed runs match these filters."
+                : `${selectedRows.length} rows · ${selectedColumns.length} `
+                    + "columns" + (average ? " · Mean across repetitions" : "");
+    };
+    container.addEventListener("change", render);
+    get("table-caption").addEventListener("input", render);
+    for (const action of ["all", "none"]) {
+        get(`table-${action}`).addEventListener("click", () => {
+            for (const input of columns.querySelectorAll("input")) {
+                input.checked = action === "all";
+            }
+            render();
+        });
+    }
+    get("table-export").addEventListener("click", () => {
+        downloadText(latexTable(selectedRows, selectedColumns,
+            get("table-caption").value,
+            Number(get("table-precision").value)), "benchmark-table.tex");
+    });
+    render();
+}
+
+function latexFigure(traces, layout) {
+    const categories = [...new Set(traces.flatMap(trace => trace.x))];
+    const categorical = categories.some(value => typeof value !== "number");
+    const axisOptions = [
+        "width=0.82\\linewidth", "height=0.52\\linewidth",
+        "scale only axis", "tick align=outside",
+        "axis line style={black!50}", "tick style={black!50}",
+        "font=\\small", "grid=major", "grid style={black!10}",
+        `xlabel={${latexEscape(layout.xaxis.title.text)}}`,
+        "legend style={draw=none, at={(0.5,-0.32)}, anchor=north, "
+            + "legend columns=2, font=\\footnotesize}",
+        ...(categorical ? [
+            `xtick={${categories.map((_, index) => index).join(",")}}`,
+            "xticklabels={" + categories.map(value => {
+                const index = (layout.xaxis.tickvals || []).indexOf(value);
+                const text = index < 0 ? value : layout.xaxis.ticktext[index];
+                return `{${latexEscape(text)}}`;
+            }).join(",") + "}",
+            "x tick label style={rotate=25, anchor=east}",
+            "enlarge x limits=0.15"
+        ] : [])
+    ];
+    const dual = traces.some(trace => trace.yaxis === "y2");
+    const lines = [
+        "% Preamble: \\usepackage{pgfplots}",
+        "% Preamble: \\pgfplotsset{compat=1.18}",
+        "% Include this file with \\input{benchmark-figure.tex}.",
+        "% Export contains the visible data and current axis ranges.",
+        "\\begin{figure}[htbp]", "\\centering", "\\begin{tikzpicture}"
+    ];
+    const styles = traces.map((trace, index) => {
+        const hex = trace.marker.color.replace("#", "");
+        const rgb = [0, 2, 4].map(offset =>
+            parseInt(hex.slice(offset, offset + 2), 16));
+        lines.push(`\\definecolor{series${index}}{RGB}{${rgb.join(",")}}`);
+        const style = [`color=series${index}`, "line width=1pt"];
+        if (trace.type === "bar") {
+            const bars = traces.filter(item => item.type === "bar");
+            const shift = (bars.indexOf(trace) - (bars.length - 1) / 2) * 10;
+            style.push("ybar", "bar width=9pt", `bar shift=${shift}pt`,
+                       `fill=series${index}!80`);
+        } else {
+            style.push(`mark=${["*", "square*", "triangle*", "diamond*"]
+                [trace.marker.symbol % 4]}`, "mark size=2.5pt");
+            if (trace.mode === "markers") style.push("only marks");
+            if (trace.line.dash === "dash") style.push("dashed");
+        }
+        return style.join(", ");
+    });
+    for (const axis of dual ? ["y", "y2"] : ["y"]) {
+        const right = axis === "y2";
+        const yaxis = right ? layout.yaxis2 : layout.yaxis;
+        const options = [...axisOptions,
+            `ylabel={${latexEscape(yaxis.title.text)}}`];
+        if (dual) options.push(`axis y line*=${right ? "right" : "left"}`,
+                              `axis x line=${right ? "none" : "bottom"}`);
+        if (right) options.push("grid=none", "xtick=\\empty", "xlabel={}");
+        if (layout.xaxis.range) options.push(
+            `xmin=${layout.xaxis.range[0]}, xmax=${layout.xaxis.range[1]}`);
+        if (yaxis.range) options.push(
+            `ymin=${yaxis.range[0]}, ymax=${yaxis.range[1]}`);
+        lines.push("\\begin{axis}[", options.join(",\n"), "]");
+        traces.forEach((trace, index) => {
+            if (trace.yaxis !== axis) return;
+            const coordinates = trace.x.map((x, point) =>
+                `(${categorical ? categories.indexOf(x) : x},` +
+                `${trace.y[point]})`).join(" ");
+            lines.push(`\\addplot+[${styles[index]}, forget plot]`,
+                       `coordinates {${coordinates}};`);
+        });
+        if (!right) traces.forEach((trace, index) => {
+            lines.push(`\\addlegendimage{${styles[index]}}`,
+                       `\\addlegendentry{${latexEscape(trace.name)}}`);
+        });
+        lines.push("\\end{axis}");
+    }
+    lines.push("\\end{tikzpicture}",
+               "% Replace the caption and label for your document.",
+               "\\caption{Benchmark execution comparison.}",
+               "\\label{fig:benchmark-comparison}", "\\end{figure}");
+    return lines.join("\n") + "\n";
+}
+
+function taskAverageRows(rows, metrics) {
+    const dimensions = ["task", "browser", "workers", "concurrent_clients"];
+    const groups = new Map();
+    for (const row of rows) {
+        const key = JSON.stringify(dimensions.map(field => row[field]));
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+    }
+    return [...groups.values()].map(group => {
+        const row = Object.fromEntries(
+            dimensions.map(field => [field, group[0][field]])
+        );
+        row.name = `${row.task} / ${group.length} completed repetitions`;
+        for (const metric of metrics) {
+            const values = group.map(item => item[metric])
+                .filter(Number.isFinite);
+            row[metric] = values.length
+                ? values.reduce((sum, value) => sum + value, 0) / values.length
+                : null;
+        }
+        return row;
+    });
+}
+
 function initializeCustomPlot(container, rows, config) {
     const get = role => container.querySelector(`[data-role="${role}"]`);
     const xSelect = get("metric-x");
@@ -191,17 +505,33 @@ function initializeCustomPlot(container, rows, config) {
     const typeSelect = get("metric-type");
     const controls = [xSelect, ySelect, rightSelect, taskSelect, typeSelect];
     const status = get("custom-status");
+    const exportButton = get("export-latex");
+    exportButton.addEventListener("click", () => {
+        try {
+            const plot = get("custom-plot");
+            const visible = plot.data.filter(trace =>
+                trace.visible !== false && trace.visible !== "legendonly");
+            if (!visible.length) throw new Error("No visible data to export");
+            downloadText(latexFigure(visible, plot.layout),
+                         "benchmark-figure.tex");
+            status.textContent = "Exported. Add pgfplots to your preamble "
+                + "and include the figure with \\input{benchmark-figure.tex}.";
+        } catch (error) {
+            status.textContent = "Could not export LaTeX: " + error;
+        }
+    });
     const fields = [...new Set(rows.flatMap(row => Object.keys(row)))];
     const numeric = fields.filter(field =>
         rows.some(row => Number.isFinite(row[field]))
     ).sort();
-    const label = field => field.replaceAll("_", " ");
+    const label = metricLabel;
     for (const field of ["task", ...numeric]) {
-        xSelect.add(new Option(field, field));
+        xSelect.add(new Option(label(field), field));
     }
+    xSelect.add(new Option("Task average", "task_average"));
     for (const field of numeric) {
-        ySelect.add(new Option(field, field));
-        rightSelect.add(new Option(field, field));
+        ySelect.add(new Option(label(field), field));
+        rightSelect.add(new Option(label(field), field));
     }
     for (const task of new Set(rows.map(row => row.task))) {
         taskSelect.add(new Option(task, task));
@@ -213,17 +543,23 @@ function initializeCustomPlot(container, rows, config) {
     xSelect.value = "workers";
     ySelect.value = numeric.includes("computation_median_seconds")
         ? "computation_median_seconds" : "median_seconds";
-    const colors = ["#087f8c", "#7354ad", "#d97706", "#b33b57"];
+    const colors = ["#0072b2", "#d55e00", "#009e73", "#cc79a7"];
     const draw = async () => {
-        const x = xSelect.value;
+        const average = xSelect.value === "task_average";
+        const x = average ? "task" : xSelect.value;
         const metrics = [ySelect.value, rightSelect.value].filter(Boolean);
+        const selectedRows = average ? taskAverageRows(rows, metrics) : rows;
         const groups = new Map();
         const dimensions = [
             "task", "browser", "workers", "concurrent_clients", "repetition"
-        ].filter(field => ![x, ...metrics].includes(field));
-        for (const row of rows) {
+        ].filter(field => ![x, ...metrics].includes(field)
+            && !(average && field === "repetition"))
+            .filter(field =>
+                new Set(selectedRows.map(row => row[field])).size > 1);
+        for (const row of selectedRows) {
             if (taskSelect.value && row.task !== taskSelect.value) continue;
-            const key = dimensions.map(field => `${field}=${row[field]}`)
+            const key = dimensions.map(field =>
+                `${label(field)}: ${row[field]}`)
                 .join(" / ");
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(row);
@@ -238,44 +574,67 @@ function initializeCustomPlot(container, rows, config) {
                     : String(a[x]).localeCompare(String(b[x]), undefined,
                                                 {numeric: true}));
                 if (!points.length) return;
-                const color = colors[(metrics.length === 2 ? axis : index)
-                    % colors.length];
+                const color = colors[index % colors.length];
                 const bar = typeSelect.value === "bar";
                 traces.push({
                     type: bar ? "bar" : "scatter",
-                    ...(bar ? {offsetgroup: `${axis}-${index}`} : {
+                    ...(bar ? {offsetgroup: `${axis}-${index}`,
+                               textposition: "none"} : {
                         mode: typeSelect.value === "line"
                             ? "lines+markers" : "markers",
-                        line: {color, width: 2}
+                        line: {color, width: 2, dash: axis ? "dash" : "solid"}
                     }),
                     x: points.map(row => row[x]),
                     y: points.map(row => row[metric]),
                     text: points.map(row => row.name),
                     yaxis: axis ? "y2" : "y",
-                    name: `${label(metric)} | ${name}`,
+                    name: [metrics.length === 2 ? label(metric) : "", name]
+                        .filter(Boolean).join(" · ") || label(metric),
                     marker: {color, ...(bar ? {} : {
-                        size: 9, symbol: index % 5
+                        size: 8, symbol: index % 4,
+                        line: {color: "white", width: 1}
                     })},
                     hovertemplate: "%{text}<br>" + label(x) + ": %{x}<br>"
                         + label(metric) + ": %{y}<extra></extra>"
                 });
             });
         });
+        const axisTitle = metric => average
+            ? "Mean of per-run " + label(metric).toLowerCase() : label(metric);
         const layout = {
-            height: 650, margin: {t: 30, b: 180, l: 100, r: 100},
+            height: 600, margin: {t: 25, b: 160, l: 90, r: 90},
+            font: {family: "Georgia, Times New Roman, serif", size: 15,
+                   color: "#243343"},
             paper_bgcolor: "white", plot_bgcolor: "white", barmode: "group",
-            xaxis: {title: {text: label(x)}},
-            yaxis: {title: {text: label(metrics[0])},
-                    ...(metrics.length === 2 ? {color: colors[0]} : {})},
-            legend: {orientation: "h", y: -0.25, font: {size: 10}}
+            bargap: 0.25, hovermode: "closest",
+            xaxis: {title: {text: label(x), standoff: 20},
+                    showgrid: false, showline: true, linecolor: "#aab3bc",
+                    ticks: "outside", automargin: true},
+            yaxis: {title: {text: axisTitle(metrics[0]), standoff: 15},
+                    gridcolor: "#e7ebef", zerolinecolor: "#aab3bc",
+                    ticks: "outside", automargin: true},
+            legend: {orientation: "h", y: -0.3, x: 0.5, xanchor: "center",
+                     font: {size: 12}}
         };
+        if (x === "task") {
+            const tasks = [...new Set(traces.flatMap(trace => trace.x))];
+            layout.xaxis.tickmode = "array";
+            layout.xaxis.tickvals = tasks;
+            layout.xaxis.ticktext = tasks.map(task => {
+                const samples = task.match(/^monte-carlo-(\d+)samples$/);
+                return samples ? Number(samples[1]).toLocaleString("en-US")
+                    + " samples" : task;
+            });
+        }
         if (metrics.length === 2) {
             layout.yaxis2 = {
-                title: {text: label(metrics[1])}, color: colors[1],
-                overlaying: "y", side: "right", showgrid: false
+                title: {text: axisTitle(metrics[1]), standoff: 15},
+                overlaying: "y", side: "right", showgrid: false,
+                ticks: "outside", automargin: true
             };
         }
         await Plotly.react(get("custom-plot"), traces, layout, config);
+        exportButton.disabled = !traces.length;
         status.textContent = traces.length ? ""
             : "No measurements match this selection.";
     };
@@ -290,6 +649,7 @@ function initializeCustomPlot(container, rows, config) {
     return draw();
 }
 
+initializeReportPicker();
 requestAnimationFrame(() => requestAnimationFrame(async () => {
     const status = document.getElementById("chart-status");
     try {
@@ -320,6 +680,20 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
         await showTimeline();
         selector.disabled = selector.options.length === 0;
         const rows = read("custom-data");
+        const tables = document.getElementById("custom-tables");
+        const tableTemplate = document.getElementById("custom-table-template");
+        const addTable = () => {
+            const container = tableTemplate.content.firstElementChild
+                .cloneNode(true);
+            tables.append(container);
+            container.querySelector('[data-role="table-remove"]')
+                .addEventListener("click", () => container.remove());
+            initializeCustomTable(container, rows);
+        };
+        const tableButton = document.getElementById("add-custom-table");
+        tableButton.addEventListener("click", addTable);
+        tableButton.disabled = false;
+        addTable();
         const plots = document.getElementById("custom-plots");
         const template = document.getElementById("custom-plot-template");
         const addPlot = async () => {
@@ -327,7 +701,8 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
                 .cloneNode(true);
             plots.appendChild(container);
             const plot = container.querySelector('[data-role="custom-plot"]');
-            container.querySelector("button").addEventListener("click", () => {
+            container.querySelector('[data-role="remove-plot"]')
+                .addEventListener("click", () => {
                 Plotly.purge(plot);
                 container.remove();
             });
@@ -351,6 +726,120 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
 """
 
 
+REPORT_STYLE = """
+:root {
+    color-scheme: light;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #243343;
+    background: #f5f7f9;
+    font-size: 15px;
+    line-height: 1.55;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1440px; margin: auto; padding: 40px 32px 64px; }
+h1, h2, p { margin-top: 0; }
+h1 { font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.25;
+     letter-spacing: -.035em; overflow-wrap: anywhere; margin-bottom: 12px; }
+h2 { font-size: 1.15rem; letter-spacing: -.02em; margin-bottom: 4px; }
+p { margin-bottom: 12px; }
+.eyebrow { color: #64748b; font-size: .75rem; font-weight: 650;
+           letter-spacing: .12em; text-transform: uppercase; }
+.muted, .help { color: #64748b; font-size: .88rem; }
+.report-header { margin-bottom: 28px; }
+.experiment-picker { display: flex; flex-wrap: wrap; align-items: center;
+                     justify-content: space-between; gap: 12px;
+                     margin-bottom: 28px; padding-bottom: 20px;
+                     border-bottom: 1px solid #dfe5eb; }
+.experiment-path { min-width: 0; flex: 1 1 300px; }
+.experiment-path span { display: block; color: #64748b; font-size: .75rem; }
+.experiment-path code { display: block; overflow-wrap: anywhere;
+                        font-size: .8rem; }
+.report-header nav { display: flex; flex-wrap: wrap; gap: 8px 24px;
+                     margin-top: 20px; }
+a { color: #246290; text-underline-offset: 4px; }
+nav a { text-decoration: none; font-size: .9rem; }
+nav a:hover { text-decoration: underline; }
+.summary { display: flex; flex-wrap: wrap; gap: 20px 48px;
+           margin: 24px 0 0; padding-top: 20px; border-top: 1px solid #dfe5eb; }
+.summary dt { color: #64748b; font-size: .8rem; }
+.summary dd { margin: 2px 0 0; font-weight: 600; }
+.panel { background: white; border: 1px solid #dfe5eb; border-radius: 10px;
+         padding: 24px; margin-bottom: 24px; min-width: 0;
+         scroll-margin-top: 24px; }
+.section-heading { display: flex; align-items: center;
+                   justify-content: space-between; gap: 16px;
+                   flex-wrap: wrap; margin-bottom: 16px; }
+.section-heading p { margin-bottom: 0; }
+.custom-section { margin: 32px 0; scroll-margin-top: 24px; }
+fieldset { border: 0; border-bottom: 1px solid #e7ebef; margin: 0 0 16px;
+           padding: 0 0 20px; display: grid;
+           grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+           gap: 14px; align-items: end; min-width: 0; }
+legend { font-weight: 600; font-size: .9rem; padding: 0 0 14px; }
+label { display: flex; flex-direction: column; gap: 6px;
+        font-size: .8rem; font-weight: 600; min-width: 0; }
+select, button, input[type=text] {
+                 font: inherit; border-radius: 6px; min-height: 38px;
+                 border: 1px solid #cdd6df; background: white;
+                 color: #243343; padding: 8px 12px; }
+select { width: 100%; min-width: 0; text-overflow: ellipsis;
+         font-size: .85rem; }
+button { cursor: pointer; font-size: .85rem; font-weight: 550; }
+button:hover:not(:disabled) { background: #edf3f8; border-color: #a4b6c7; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: #246290; border-color: #246290; color: white; }
+button.primary:hover:not(:disabled) { background: #1c5078; }
+button.secondary { color: #64748b; }
+:focus-visible { outline: 3px solid #8abde3; outline-offset: 3px; }
+.plot-actions { display: flex; flex-wrap: wrap; gap: 10px;
+                justify-content: flex-end; margin-top: 16px; }
+.chart-scroll { overflow-x: auto; }
+.chart-scroll > div { min-width: 640px; }
+#scaling { min-width: 800px; }
+details.help { margin-bottom: 16px; max-width: 85ch; }
+summary { cursor: pointer; color: #465d73; }
+details p { margin: 10px 0 0; }
+[role=status]:empty { display: none; }
+[role=status] { font-size: .85rem; color: #465d73; overflow-wrap: anywhere; }
+.timeline-control { max-width: 720px; margin: 20px 0; }
+.table-scroll { overflow: auto; max-height: 560px; }
+table { border-collapse: collapse; width: 100%; font-size: .85rem;
+        font-variant-numeric: tabular-nums; }
+th { text-align: left; background: #f8fafc; color: #64748b;
+     font-size: .75rem; font-weight: 600; position: sticky; top: 0; }
+td, th { padding: 12px 14px; border-bottom: 1px solid #e7ebef;
+         white-space: nowrap; }
+td:first-child { font-family: ui-monospace, monospace; font-size: .78rem; }
+td:nth-child(n+3), th:nth-child(n+3) { text-align: right; }
+tbody tr:nth-child(even) { background: #f3f6f9; }
+tbody tr:hover { background: #eaf1f7; }
+.column-options { display: grid; gap: 10px 20px; padding: 16px 0;
+                  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+                  max-height: 260px; overflow: auto; }
+.column-options label { flex-direction: row; align-items: center;
+                        font-weight: 400; }
+.column-options input { accent-color: #246290; }
+.column-buttons { display: flex; gap: 8px; margin-top: 12px; }
+.custom-table td:first-child { font-family: inherit; font-size: inherit; }
+.custom-table .text { text-align: left; }
+.custom-table .number { text-align: right; }
+.table-caption { margin: 14px 0 0; color: #526477; font-size: .85rem; }
+.badge { display: inline-block; border-radius: 4px; padding: 2px 8px;
+         font-size: .75rem; background: #eef2f6; color: #526477; }
+.badge[data-state=finished] { background: #eaf5ef; color: #28704c; }
+.badge[data-state=unfinished] { background: #fff4df; color: #8a6017; }
+footer { color: #64748b; font-size: .8rem; text-align: center;
+         margin-top: 32px; }
+@media (max-width: 640px) {
+    main { padding: 24px 12px 40px; }
+    .panel { padding: 16px 10px; }
+    fieldset { grid-template-columns: 1fr; padding: 0 6px 16px; }
+    .summary { gap: 16px 28px; }
+}
+"""
+
+
 def report(directory, output=None):
     """Write an offline report and return its path."""
     directory = Path(directory)
@@ -369,12 +858,19 @@ def report(directory, output=None):
             run["name"], run["status"], len(samples),
             len(samples) - len(successes), window, len(successes) - window,
         )
+        cells = [escape(str(cell)) for cell in cells]
+        cells[1] = (f'<span class="badge" data-state="{cells[1]}">'
+                    f'{cells[1]}</span>')
         rows.append("<tr>" + "".join(
-            f"<td>{escape(str(cell))}</td>" for cell in cells
+            f"<td>{cell}</td>" for cell in cells
         ) + "</tr>")
     title = escape(manifest["config"]["name"])
     status = escape(manifest.get("status", "unknown"))
     error = escape(str(manifest.get("error", "")))
+    finished_count = sum(run["summary"] is not None for run in runs)
+    task_count = len(manifest["config"]["tasks"])
+    runtimes = escape(", ".join(dict.fromkeys(run["browser"] for run in runs)))
+    experiment_path = escape(str(directory.resolve()))
     available = [run for run in runs if run["samples"]]
     options = "".join(
         f'<option value="{index}">{escape(run["name"])}</option>'
@@ -397,24 +893,49 @@ def report(directory, output=None):
         get_plotlyjs().encode("utf-8"), mtime=0,
     )).decode("ascii")
     output.write_text(
-        "<!doctype html><html lang='en'><meta charset='utf-8'>"
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         f"<title>{title} benchmark report</title>"
-        "<style>body{font-family:system-ui;margin:2rem}"
-        "fieldset{display:flex;flex-wrap:wrap;gap:1rem;padding:1rem}"
-        "select{max-width:100%;padding:.3rem}"
-        "table{border-collapse:collapse}td,th{padding:.5rem;"
-        "border:1px solid #ccc;text-align:left}</style>"
-        f"<h1>{title}</h1><p>Experiment status: {status}. {error}</p>"
+        f"<style>{REPORT_STYLE}</style></head><body><main>"
+        "<header class='report-header'><div class='experiment-picker'>"
+        "<div class='experiment-path'><span>Experiment folder</span>"
+        f"<code>{experiment_path}</code></div>"
+        "<button id='choose-experiment' type='button'>"
+        "Open experiment folder</button>"
+        "<input id='experiment-folder' type='file' webkitdirectory hidden>"
+        "</div><p id='experiment-status' role='status'></p>"
+        "<p class='eyebrow'>Benchmark report</p>"
+        f"<h1>{title}</h1>"
+        f"<p class='muted'>Experiment status: {status}. {error}</p>"
+        "<nav aria-label='Report sections'><a href='#overview'>Overview</a>"
+        "<a href='#custom-plots-section'>Custom plots</a>"
+        "<a href='#custom-tables-section'>Custom tables</a>"
+        "<a href='#timelines'>Timelines</a><a href='#runs'>Runs</a></nav>"
+        "<dl class='summary'><div><dt>Finished runs</dt>"
+        f"<dd>{finished_count} / {len(runs)}</dd></div>"
+        f"<div><dt>Tasks</dt><dd>{task_count}</dd></div>"
+        f"<div><dt>Runtimes</dt><dd>{runtimes}</dd></div></dl></header>"
+        "<section class='panel' id='overview' aria-labelledby='overview-title'>"
+        "<div class='section-heading'><div>"
+        "<h2 id='overview-title'>Overview</h2>"
+        "<p class='muted'>Performance across completed runs.</p></div></div>"
+        "<details class='help'><summary>How to read the measurements</summary>"
         "<p>Scaling statistics use successful measured jobs, including drain "
         "latencies. Each point is one repetition. Unfinished runs are excluded."
-        " Timeline positions use wall-clock timestamps.</p>"
+        " Timeline positions use wall-clock timestamps.</p></details>"
         "<p id='chart-status' role='status'>Loading interactive charts…</p>"
         "<noscript>Enable JavaScript to view interactive charts.</noscript>"
-        "<div id='scaling' style='min-height:450px'></div>"
-        "<h2>Custom plots</h2>"
-        "<button id='add-custom-plot' type='button' disabled>Add plot</button>"
+        "<div class='chart-scroll' tabindex='0' role='region' "
+        "aria-label='Performance charts'>"
+        "<div id='scaling' style='min-height:450px'></div></div></section>"
+        "<section class='custom-section' id='custom-plots-section' "
+        "aria-labelledby='custom-title'><div class='section-heading'><div>"
+        "<h2 id='custom-title'>Custom plots</h2>"
+        "<p class='muted'>Compare metrics and export figures for your thesis."
+        "</p></div><button id='add-custom-plot' class='primary' type='button' "
+        "disabled>Add plot</button></div>"
         "<div id='custom-plots'></div>"
-        "<template id='custom-plot-template'><section>"
+        "<template id='custom-plot-template'><section class='panel'>"
         "<fieldset><legend>Choose metrics</legend>"
         "<label>X <select data-role='metric-x' disabled></select></label>"
         "<label>Left Y <select data-role='metric-y' disabled></select></label>"
@@ -426,23 +947,84 @@ def report(directory, output=None):
         "<option value='bar'>Bar</option></select></label>"
         "<label>Task <select data-role='metric-task' disabled>"
         "<option value=''>All tasks</option></select></label>"
-        "<button type='button'>Remove plot</button></fieldset>"
+        "</fieldset>"
+        "<details class='help'><summary>Metrics and task averages</summary>"
         "<p>Each point is one completed run. Missing values are skipped. "
         "Time metrics ending in seconds use seconds. Right Y is optional; "
         "the two Y-axis scales are independent. Select task on X to compare "
-        "named workloads.</p>"
+        "named workloads. Select Task average to average each selected Y "
+        "metric across completed repetitions, keeping each task, runtime, "
+        "worker count, and client count separate. Each repetition has equal "
+        "weight; missing metric values are skipped.</p></details>"
         "<p data-role='custom-status' role='status'></p>"
-        "<div data-role='custom-plot'></div></section></template>"
-        "<label for='run-selector'>Timeline run: </label>"
-        f"<select id='run-selector' disabled>{options}</select>"
-        "<div id='timeline' style='min-height:750px'></div>"
-        + "<h2>Runs</h2><table><thead><tr><th>Run</th><th>Status</th>"
-        "<th>Samples</th><th>Failures</th><th>Window successes</th>"
-        "<th>Drain successes</th></tr></thead><tbody>"
-        + "".join(rows) + "</tbody></table>"
+        "<div class='chart-scroll' tabindex='0' role='region' "
+        "aria-label='Custom chart'><div data-role='custom-plot'></div></div>"
+        "<div class='plot-actions'>"
+        "<button type='button' class='secondary' data-role='remove-plot'>"
+        "Remove plot</button>"
+        "<button type='button' data-role='export-latex' disabled>"
+        "Export for LaTeX</button></div></section></template></section>"
+        "<section class='custom-section' id='custom-tables-section' "
+        "aria-labelledby='tables-title'><div class='section-heading'><div>"
+        "<h2 id='tables-title'>Custom tables</h2><p class='muted'>Choose "
+        "columns and export a table for your thesis.</p></div>"
+        "<button id='add-custom-table' class='primary' type='button' disabled>"
+        "Add table</button></div><div id='custom-tables'></div>"
+        "<template id='custom-table-template'><section class='panel'>"
+        "<fieldset><legend>Table settings</legend>"
+        "<label>Rows<select data-role='table-view'>"
+        "<option value='runs'>Individual repetitions</option>"
+        "<option value='average'>Task averages</option></select></label>"
+        "<label>Task<select data-role='table-task'>"
+        "<option value=''>All tasks</option></select></label>"
+        "<label>Runtime<select data-role='table-browser'>"
+        "<option value=''>All runtimes</option></select></label>"
+        "<label>Decimal places<select data-role='table-precision'>"
+        "<option value='2'>2</option><option value='3'>3</option>"
+        "<option value='4' selected>4</option><option value='6'>6</option>"
+        "</select></label><label>Caption<input type='text' "
+        "data-role='table-caption' value='Benchmark results.'></label>"
+        "</fieldset><details><summary>Choose columns</summary>"
+        "<div class='column-buttons'><button type='button' "
+        "data-role='table-all'>Select all</button><button type='button' "
+        "data-role='table-none'>Clear selection</button></div>"
+        "<div class='column-options' data-role='table-columns'></div>"
+        "</details><p class='help'>Task averages give each completed "
+        "repetition equal weight, keeping tasks, runtimes, provider counts, "
+        "and client counts separate. Missing values are skipped.</p>"
+        "<p data-role='table-status' role='status'></p>"
+        "<div class='table-scroll' tabindex='0' role='region' "
+        "aria-label='Custom results table'><table class='custom-table' "
+        "data-role='table-preview'></table></div>"
+        "<p class='table-caption' data-role='table-caption-preview'></p>"
+        "<div class='plot-actions'><button type='button' class='secondary' "
+        "data-role='table-remove'>Remove table</button>"
+        "<button type='button' data-role='table-export' disabled>"
+        "Export for LaTeX</button></div></section></template></section>"
+        "<section class='panel' id='timelines' "
+        "aria-labelledby='timelines-title'><h2 id='timelines-title'>Timelines"
+        "</h2><p class='muted'>"
+        "Inspect latency and completions within a run.</p>"
+        "<label class='timeline-control' for='run-selector'>Select run"
+        f"<select id='run-selector' disabled>{options}</select></label>"
+        "<div class='chart-scroll' tabindex='0' role='region' "
+        "aria-label='Run timeline'>"
+        "<div id='timeline' style='min-height:750px'></div></div></section>"
+        "<section class='panel' id='runs' aria-labelledby='runs-title'>"
+        "<div class='section-heading'><div><h2 id='runs-title'>Runs</h2>"
+        "<p class='muted'>Completion status and recorded job counts.</p>"
+        "</div></div><div class='table-scroll' tabindex='0' "
+        "role='region' aria-label='Benchmark runs'>"
+        "<table><thead><tr><th scope='col'>Run</th><th scope='col'>Status</th>"
+        "<th scope='col'>Samples</th><th scope='col'>Failures</th>"
+        "<th scope='col'>Window successes</th>"
+        "<th scope='col'>Drain successes</th></tr></thead><tbody>"
+        + "".join(rows) + "</tbody></table></div></section>"
+        + "<footer>Generated from saved benchmark measurements. "
+        "This report works offline.</footer></main>"
         + charts
         + '<script type="application/octet-stream" id="plotly-bundle">'
-        + bundle + "</script>" + CHART_SCRIPT + "</html>",
+        + bundle + "</script>" + CHART_SCRIPT + "</body></html>",
         encoding="utf-8",
     )
     return output

@@ -4,12 +4,15 @@ import base64
 import gzip
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from benchmarks.harness.report import (
-    chart_data, load_runs, read_records, report, scaling_chart, timeline_chart,
+    CHART_SCRIPT, chart_data, load_runs, read_records, report, scaling_chart,
+    timeline_chart,
 )
 
 
@@ -146,12 +149,126 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             read_records(path)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_task_averages_preserve_groups_and_skip_missing_metrics(self):
+        helper = CHART_SCRIPT.split("<script>", 1)[1].split(
+            "function initializeCustomPlot", 1,
+        )[0]
+        script = helper + """
+const assert = require("node:assert/strict");
+const base = {
+    task: "small", browser: "chrome", workers: 1, concurrent_clients: 1,
+    repetition: 1, median_seconds: 2, computation_median_seconds: null
+};
+const rows = taskAverageRows([
+    base,
+    {...base, repetition: 2, median_seconds: 4,
+     computation_median_seconds: 10},
+    {...base, browser: "native", median_seconds: 8},
+    {...base, task: "large", median_seconds: 12},
+    {...base, workers: 2, median_seconds: 16},
+    {...base, concurrent_clients: 2, median_seconds: 20}
+], ["median_seconds", "computation_median_seconds"]);
+assert.equal(rows.length, 5);
+assert.equal(rows[0].median_seconds, 3);
+assert.equal(rows[0].computation_median_seconds, 10);
+assert.equal(rows[1].computation_median_seconds, null);
+assert.deepEqual(rows.slice(1).map(row => row.median_seconds),
+                 [8, 12, 16, 20]);
+assert.equal(rows[0].repetition, undefined);
+assert.deepEqual(taskAverageRows([], ["median_seconds"]), []);
+"""
+        subprocess.run(["node", "-e", script], check=True)
+
     def test_report_before_any_runs(self):
         self.config["experiment"]["workers"] = [8]
         (self.directory / "manifest.json").write_text(json.dumps({
             "config": self.config, "status": "running",
         }))
         self.assertTrue(report(self.directory).exists())
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_folder_picker_only_opens_the_selected_experiment_report(self):
+        helper = CHART_SCRIPT.split("<script>", 1)[1].split(
+            "function initializeCustomPlot", 1,
+        )[0]
+        script = helper + r"""
+const assert = require("node:assert/strict");
+const nested = {name: "report.html",
+                webkitRelativePath: "experiment/nested/report.html"};
+const report = {name: "report.html",
+                webkitRelativePath: "experiment/report.html"};
+assert.equal(experimentReport([nested, report]), report);
+assert.throws(() => experimentReport([nested]), /No report.html/);
+assert.throws(() => experimentReport([]), /No report.html/);
+"""
+        subprocess.run(["node", "-e", script], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_latex_table_exports_selected_columns_and_escaped_values(self):
+        helper = CHART_SCRIPT.split("<script>", 1)[1].split(
+            "function initializeCustomPlot", 1,
+        )[0]
+        script = helper + r"""
+const assert = require("node:assert/strict");
+const rows = [{task: "sample_1&2", browser: "chrome", median_seconds: 1.23456,
+               failure_rate: null}];
+const tex = latexTable(rows, ["task", "median_seconds", "failure_rate"],
+                       "Results: 100% & valid", 3);
+assert.ok(tex.includes("\\begin{tabular}{@{}lrl@{}}"));
+assert.ok(tex.includes("sample\\_1\\&2 & 1.235 & -- \\\\"));
+assert.ok(!tex.includes("chrome"));
+assert.ok(tex.includes("\\rowcolors{2}{gray!7}{white}"));
+assert.ok(tex.includes("\\caption{Results: 100\\% \\& valid}"));
+assert.ok(tex.indexOf("\\caption") > tex.indexOf("\\end{tabular}"));
+assert.equal(tableValue(0.000000123, 3), "1.230e-7");
+assert.equal(tableValue(Infinity, 3), "—");
+assert.equal(tableValue(0, 3), "0");
+assert.equal(tableValue(128, 3), "128");
+"""
+        subprocess.run(["node", "-e", script], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_latex_export_preserves_series_axes_and_escapes_labels(self):
+        helper = CHART_SCRIPT.split("<script>", 1)[1].split(
+            "function initializeCustomPlot", 1,
+        )[0]
+        script = helper + r"""
+const assert = require("node:assert/strict");
+const traces = [{
+    x: ["small_100%", "large&task"], y: [1.25, 2.5], yaxis: "y",
+    name: "Chrome_100%", type: "scatter", mode: "lines+markers",
+    marker: {color: "#0072b2", symbol: 0}, line: {dash: "solid"}
+}, {
+    x: ["small_100%", "large&task"], y: [3, 4], yaxis: "y2",
+    name: "Native & right", type: "bar", marker: {color: "#d55e00"}
+}];
+const layout = {
+    xaxis: {title: {text: "Task"}, range: [-0.5, 1.5]},
+    yaxis: {title: {text: "Time (s)"}, range: [0, 5]},
+    yaxis2: {title: {text: "Rate_2"}, range: [0, 10]}
+};
+const tex = latexFigure(traces, layout);
+assert.ok(tex.includes("\\begin{figure}[htbp]"));
+assert.equal(tex.split("\\begin{axis}").length - 1, 2);
+assert.ok(tex.includes("small\\_100\\%"));
+assert.ok(tex.includes("large\\&task"));
+assert.ok(tex.includes("Chrome\\_100\\%"));
+assert.ok(tex.includes("Native \\& right"));
+assert.ok(tex.includes("coordinates {(0,1.25) (1,2.5)};"));
+assert.ok(tex.includes("coordinates {(0,3) (1,4)};"));
+assert.ok(tex.includes("axis y line*=right"));
+assert.ok(tex.includes("ymin=0, ymax=10"));
+assert.ok(tex.includes("ybar, bar width=9pt"));
+assert.ok(tex.includes("\\definecolor{series0}{RGB}{0,114,178}"));
+const numeric = latexFigure([
+    {...traces[0], x: [100, 1000]}
+], layout);
+assert.ok(numeric.includes("coordinates {(100,1.25) (1000,2.5)};"));
+assert.ok(!numeric.includes("xticklabels="));
+assert.equal(numeric.split("\\begin{axis}").length - 1, 1);
+"""
+        subprocess.run(["node", "-e", script], check=True)
 
 
 if __name__ == "__main__":
