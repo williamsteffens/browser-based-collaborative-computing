@@ -5,8 +5,11 @@ import base64
 import gzip
 import itertools
 import json
+import os
+import re
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 import plotly.graph_objects as go
 from plotly.colors import qualitative
@@ -27,6 +30,30 @@ def read_records(path):
                 break
             records.append(json.loads(line))
     return records
+
+
+def report_picker(directory, output):
+    """Link sibling experiments using paths relative to each HTML report."""
+    directory, output = directory.resolve(), output.resolve()
+    reports = {
+        path.parent: path
+        for path in sorted(directory.parent.glob("*/report.html"),
+                           reverse=True)
+        if (path.parent / "manifest.json").is_file()
+        and path.parent != directory
+    }
+    reports = {directory: output, **reports}
+    options = []
+    for experiment, path in reports.items():
+        relative = quote(Path(os.path.relpath(path, output.parent)).as_posix())
+        selected = " selected" if path == output else ""
+        options.append(f'<option value="{escape(relative)}"{selected}>'
+                       f'{escape(experiment.name)}</option>')
+    return (
+        f"<select id='report-picker' data-base-url='{escape(output.as_uri())}' "
+        "aria-label='Select experiment report'>" + "".join(options)
+        + "</select>"
+    )
 
 
 def load_runs(directory, config):
@@ -211,6 +238,12 @@ function experimentReport(files) {
 }
 
 function initializeReportPicker() {
+    const reports = document.getElementById("report-picker");
+    reports.addEventListener("change", () => {
+        const base = window.location.protocol === "blob:"
+            ? reports.dataset.baseUrl : window.location.href;
+        window.location.assign(new URL(reports.value, base).href);
+    });
     const picker = document.getElementById("experiment-folder");
     const status = document.getElementById("experiment-status");
     document.getElementById("choose-experiment").addEventListener(
@@ -747,6 +780,10 @@ p { margin-bottom: 12px; }
            letter-spacing: .12em; text-transform: uppercase; }
 .muted, .help { color: #64748b; font-size: .88rem; }
 .report-header { margin-bottom: 28px; }
+.report-title { margin: 0 0 12px; }
+#report-picker { font-size: clamp(1.1rem, 2.5vw, 1.6rem); font-weight: 600;
+                 letter-spacing: -.025em; min-height: 52px; width: 100%;
+                 background-color: white; padding: 10px 14px; }
 .experiment-picker { display: flex; flex-wrap: wrap; align-items: center;
                      justify-content: space-between; gap: 12px;
                      margin-bottom: 28px; padding-bottom: 20px;
@@ -905,7 +942,9 @@ def report(directory, output=None):
         "<input id='experiment-folder' type='file' webkitdirectory hidden>"
         "</div><p id='experiment-status' role='status'></p>"
         "<p class='eyebrow'>Benchmark report</p>"
-        f"<h1>{title}</h1>"
+        "<h1 class='report-title'>"
+        + report_picker(directory, output)
+        + "</h1>"
         f"<p class='muted'>Experiment status: {status}. {error}</p>"
         "<nav aria-label='Report sections'><a href='#overview'>Overview</a>"
         "<a href='#custom-plots-section'>Custom plots</a>"
@@ -1027,6 +1066,21 @@ def report(directory, output=None):
         + bundle + "</script>" + CHART_SCRIPT + "</body></html>",
         encoding="utf-8",
     )
+    # Keep older reports' dropdowns current as new experiments are added.
+    for path in set(directory.parent.glob("*/report.html")) | {output}:
+        if path != output and not (path.parent / "manifest.json").is_file():
+            continue
+        html = path.read_text()
+        if "id='report-picker'" not in html:
+            continue
+        experiment = directory if path == output else path.parent
+        updated = re.sub(
+            r"<select id='report-picker'[^>]*>.*?</select>",
+            lambda match: report_picker(experiment, path), html,
+            flags=re.DOTALL,
+        )
+        if updated != html:
+            path.write_text(updated)
     return output
 
 
