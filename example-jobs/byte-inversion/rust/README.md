@@ -82,6 +82,31 @@ as a blob through `/jobs`, as described in the [client guide][client].
 
 ## Benchmark harness
 
+The [byte-inversion configuration][config] compares Chrome and native providers
+at 1, 2, 4, and 8 providers, using 16 concurrent clients and 128 jobs per run.
+It uses the same input for 0, 1, 10, and 100 passes. Zero is a pass-through
+baseline; one pass is the primary data-intensive case. Higher counts increase
+processing work without changing the input or output size.
+
+After building and preparing `build/input.bin` and `build/inverted.bin`, run
+from the repository root:
+
+```bash
+python -m benchmarks.harness --config benchmarks/configs/byte_inversion.yml
+```
+
+If you already have an input file, preserve it and generate its expected
+one-pass output from this directory:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+data = Path("build/input.bin").read_bytes()
+Path("build/inverted.bin").write_bytes(bytes(255 - byte for byte in data))
+PY
+```
+
 After building the component and generating the files above, use this task in
 a harness configuration. Paths are relative to the repository root:
 
@@ -118,3 +143,4 @@ all byte values, chunk boundaries, zero/odd/even counts, empty input, invalid
 arguments, and separation of stdout and stderr.
 
 [client]: ../../../apps/client/README.md
+[config]: ../../../benchmarks/configs/byte_inversion.yml

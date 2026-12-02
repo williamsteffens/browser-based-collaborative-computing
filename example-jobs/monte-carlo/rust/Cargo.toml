@@ -1,0 +1,13 @@
+[package]
+name = "monte-carlo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Build example jobs separately from the native application workspace.
+[workspace]
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = true
