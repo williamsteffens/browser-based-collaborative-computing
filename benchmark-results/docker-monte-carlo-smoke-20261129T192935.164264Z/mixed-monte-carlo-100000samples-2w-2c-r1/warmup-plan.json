@@ -1,0 +1,46 @@
+{
+    "broker": "http://127.0.0.1:42079",
+    "task": {
+        "name": "monte-carlo-100000samples",
+        "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+        "args": [],
+        "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+        "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt",
+        "work_units": 100000.0,
+        "work_unit": "samples"
+    },
+    "payload": {
+        "module_hash": "7dd17f10e795dc2bdcce7867ffdb976afb27cbfadf828f3f186e5c56ba86cc39",
+        "args": [],
+        "stdin": {
+            "blob_id": "be41588c5f18c2c8b41b2fa6a41e2bcfd5c214b31222f8a81a17547cb4c983c8",
+            "size": 10
+        }
+    },
+    "experiment": {
+        "repetitions": 1,
+        "warmup_seconds": 2.0,
+        "workers": [
+            2
+        ],
+        "concurrent_clients": [
+            2
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 8,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 100,
+        "continue_on_job_failure": false
+    },
+    "concurrent_clients": 2,
+    "browser": "mixed",
+    "jobs_per_run": null,
+    "duration": 2.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/home/w/uni/benchmarking/benchmark-results/docker-monte-carlo-smoke-20261129T192935.164264Z/mixed-monte-carlo-100000samples-2w-2c-r1/warmup.jsonl",
+    "stats": "/home/w/uni/benchmarking/benchmark-results/docker-monte-carlo-smoke-20261129T192935.164264Z/mixed-monte-carlo-100000samples-2w-2c-r1/warmup-locust.json"
+}

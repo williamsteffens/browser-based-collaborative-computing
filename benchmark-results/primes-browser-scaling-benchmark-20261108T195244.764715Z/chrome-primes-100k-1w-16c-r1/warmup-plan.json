@@ -1,0 +1,59 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "primes-100k",
+        "execution": "numeric_rpc",
+        "module": "example-jobs/primes/c++/primes.wasm",
+        "args": [],
+        "stdin": null,
+        "expected_stdout": null,
+        "function": "count_primes",
+        "arguments": [
+            100000
+        ],
+        "expected_value": 9592,
+        "workload": null,
+        "parameters": {}
+    },
+    "payload": {
+        "execution": {
+            "kind": "numeric_rpc",
+            "module_hash": "ef6d2d1b740934260affd4530dfa10d54e00ac1ffa39916059fcc40314500cd5",
+            "rpc": {
+                "function": "count_primes",
+                "arguments": [
+                    100000
+                ]
+            }
+        }
+    },
+    "experiment": {
+        "repetitions": 1,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1,
+            2,
+            4,
+            8
+        ],
+        "concurrent_clients": [
+            16
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 128,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 16,
+    "browser": "chrome",
+    "jobs_per_run": null,
+    "duration": 30.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/home/w/uni/benchmarking/benchmark-results/primes-browser-scaling-benchmark-20261108T195244.764715Z/chrome-primes-100k-1w-16c-r1/warmup.jsonl",
+    "stats": "/home/w/uni/benchmarking/benchmark-results/primes-browser-scaling-benchmark-20261108T195244.764715Z/chrome-primes-100k-1w-16c-r1/warmup-locust.json"
+}

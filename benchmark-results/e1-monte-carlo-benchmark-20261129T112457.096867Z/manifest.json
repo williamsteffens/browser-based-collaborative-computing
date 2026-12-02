@@ -1,0 +1,172 @@
+{
+    "config": {
+        "name": "e1-monte-carlo-benchmark",
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker"
+        },
+        "providers": {
+            "kind": [
+                "browser"
+            ],
+            "transport": "http-polling",
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 5,
+            "warmup_seconds": 30.0,
+            "workers": [
+                1
+            ],
+            "concurrent_clients": [
+                1
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 32,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "monte-carlo-100000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt"
+            },
+            {
+                "name": "monte-carlo-1000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-1000000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-1000000.txt"
+            },
+            {
+                "name": "monte-carlo-10000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-10000000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-10000000.txt"
+            },
+            {
+                "name": "monte-carlo-100000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-100000000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000000.txt"
+            }
+        ],
+        "measurement": {
+            "include_uploads": true,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 6.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "939eafdaa915394416dbb321cad79394279bc30a",
+    "artifact_sha256": {
+        "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm": "7dd17f10e795dc2bdcce7867ffdb976afb27cbfadf828f3f186e5c56ba86cc39",
+        "example-jobs/monte-carlo/rust/build/input-100000.txt": "be41588c5f18c2c8b41b2fa6a41e2bcfd5c214b31222f8a81a17547cb4c983c8",
+        "example-jobs/monte-carlo/rust/build/expected-100000.txt": "030e53c14438674405796126bd608f69262d4a9e0839262f33a128c109631d19",
+        "example-jobs/monte-carlo/rust/build/input-1000000.txt": "109f4615d084ceaa49bf746adac5a6fed59ee7f8fa00371e973789e69897c38d",
+        "example-jobs/monte-carlo/rust/build/expected-1000000.txt": "802445c3cd5484632e98cfd8f036a106f184da6c339a989bdc897a667494277e",
+        "example-jobs/monte-carlo/rust/build/input-10000000.txt": "ebc09928515b11d5dba6ab45a6b4741775ad3822024ca21d8034a24b31d1700e",
+        "example-jobs/monte-carlo/rust/build/expected-10000000.txt": "cd2bf184ad57903a15c5de5e8542d0346b5e93e4976b788ab00156b8635bae98",
+        "example-jobs/monte-carlo/rust/build/input-100000000.txt": "c7b7cbaf72967669dfe2ebbdb5c94c71834fc25a0bf84e64ab917eb6b23e4bd3",
+        "example-jobs/monte-carlo/rust/build/expected-100000000.txt": "2beae7aad3253f0f78e72790d62725edddf9c170d903a6d21de4fb8396c1f7d8"
+    },
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "pydantic": "2.14.2",
+        "selenium": "4.52.0",
+        "PyYAML": "6.0.3",
+        "locust": "2.47.0",
+        "prometheus-client": "0.26.0",
+        "psutil": "7.2.2"
+    },
+    "started_at": 1795951497.1108832,
+    "status": "complete",
+    "browser_versions": {
+        "chrome-monte-carlo-100000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ]
+    },
+    "finished_at": 1795953083.7733514
+}

@@ -1,0 +1,37 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "monte-carlo-100000samples",
+        "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+        "args": [],
+        "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+        "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt"
+    },
+    "payload": null,
+    "experiment": {
+        "repetitions": 5,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1
+        ],
+        "concurrent_clients": [
+            1
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 32,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 1,
+    "browser": "chrome",
+    "jobs_per_run": 32,
+    "duration": null,
+    "measurement": {
+        "include_uploads": true,
+        "include_output_download": true
+    },
+    "samples": "/home/w/uni/benchmarking/benchmark-results/e1-monte-carlo-benchmark-20261129T112457.096867Z/chrome-monte-carlo-100000samples-1w-1c-r5/measured.jsonl",
+    "stats": "/home/w/uni/benchmarking/benchmark-results/e1-monte-carlo-benchmark-20261129T112457.096867Z/chrome-monte-carlo-100000samples-1w-1c-r5/measured-locust.json"
+}

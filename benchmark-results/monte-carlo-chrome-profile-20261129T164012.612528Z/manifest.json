@@ -1,0 +1,105 @@
+{
+    "config": {
+        "name": "monte-carlo-chrome-profile",
+        "broker": {
+            "url": "http://127.0.0.1:50647",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker"
+        },
+        "providers": {
+            "kind": [
+                "browser"
+            ],
+            "transport": "http-polling",
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": "/home/w/.cache/selenium/chrome/linux64/158.0.8127.88/chrome",
+            "browser_arguments": [
+                "--no-sandbox",
+                "--disable-dev-shm-usage"
+            ],
+            "headless": true,
+            "chrome_trace": true,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 1,
+            "warmup_seconds": 5.0,
+            "workers": [
+                1
+            ],
+            "concurrent_clients": [
+                1
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 8,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": false
+        },
+        "tasks": [
+            {
+                "name": "monte-carlo-100000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt"
+            },
+            {
+                "name": "monte-carlo-100000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-100000000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000000.txt"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "127.0.0.1",
+            "port": 58031,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 0.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "4d2f287fc1a9015c9f561644df89b8fafd3eb090",
+    "artifact_sha256": {
+        "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm": "7dd17f10e795dc2bdcce7867ffdb976afb27cbfadf828f3f186e5c56ba86cc39",
+        "example-jobs/monte-carlo/rust/build/input-100000.txt": "be41588c5f18c2c8b41b2fa6a41e2bcfd5c214b31222f8a81a17547cb4c983c8",
+        "example-jobs/monte-carlo/rust/build/expected-100000.txt": "030e53c14438674405796126bd608f69262d4a9e0839262f33a128c109631d19",
+        "example-jobs/monte-carlo/rust/build/input-100000000.txt": "c7b7cbaf72967669dfe2ebbdb5c94c71834fc25a0bf84e64ab917eb6b23e4bd3",
+        "example-jobs/monte-carlo/rust/build/expected-100000000.txt": "2beae7aad3253f0f78e72790d62725edddf9c170d903a6d21de4fb8396c1f7d8"
+    },
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "locust": "2.47.0",
+        "psutil": "7.2.2",
+        "selenium": "4.52.0",
+        "prometheus-client": "0.26.0",
+        "websocket-client": "1.9.2",
+        "PyYAML": "6.0.3",
+        "pydantic": "2.14.2"
+    },
+    "started_at": 1795970412.6245399,
+    "status": "complete",
+    "browser_versions": {
+        "chrome-monte-carlo-100000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ]
+    },
+    "finished_at": 1795970471.871449
+}

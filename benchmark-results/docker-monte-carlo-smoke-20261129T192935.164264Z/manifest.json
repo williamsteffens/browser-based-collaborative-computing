@@ -1,0 +1,231 @@
+{
+    "config": {
+        "name": "docker-monte-carlo-smoke",
+        "execution": {
+            "backend": "docker",
+            "docker": {
+                "build": true,
+                "broker_image": "bbcc-benchmark-broker:local",
+                "native_image": "bbcc-benchmark-provider:local",
+                "browser_images": {
+                    "chrome": "selenium/standalone-chrome:4.54.0-20261124",
+                    "firefox": "selenium/standalone-firefox:4.54.0-20261124",
+                    "edge": "selenium/standalone-edge:4.54.0-20261124"
+                },
+                "shm_size": "512m"
+            }
+        },
+        "broker": {
+            "url": "http://127.0.0.1:42079",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker",
+            "resources": {
+                "cpus": 0.5,
+                "memory": "512m",
+                "cpuset_cpus": null
+            }
+        },
+        "providers": {
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "instances": [
+                {
+                    "name": "native-small",
+                    "kind": "native",
+                    "browser": "chrome",
+                    "resources": {
+                        "cpus": 0.5,
+                        "memory": "512m",
+                        "cpuset_cpus": null
+                    }
+                },
+                {
+                    "name": "chrome-large",
+                    "kind": "browser",
+                    "browser": "chrome",
+                    "resources": {
+                        "cpus": 1.0,
+                        "memory": "2g",
+                        "cpuset_cpus": null
+                    }
+                }
+            ],
+            "kind": [
+                "browser"
+            ],
+            "transport": "http-polling",
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "chrome_trace": false,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 1,
+            "warmup_seconds": 2.0,
+            "workers": [
+                2
+            ],
+            "concurrent_clients": [
+                2
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 8,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 100,
+            "continue_on_job_failure": false
+        },
+        "tasks": [
+            {
+                "name": "monte-carlo-100000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt",
+                "work_units": 100000.0,
+                "work_unit": "samples"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "127.0.0.1",
+            "port": 9474,
+            "interval_seconds": 0.5,
+            "final_scrape_seconds": 0.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "94d709076e13f979328dacae6a9ea31ccfbf5cfb",
+    "artifact_sha256": {
+        "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm": "7dd17f10e795dc2bdcce7867ffdb976afb27cbfadf828f3f186e5c56ba86cc39",
+        "example-jobs/monte-carlo/rust/build/input-100000.txt": "be41588c5f18c2c8b41b2fa6a41e2bcfd5c214b31222f8a81a17547cb4c983c8",
+        "example-jobs/monte-carlo/rust/build/expected-100000.txt": "030e53c14438674405796126bd608f69262d4a9e0839262f33a128c109631d19"
+    },
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "docker": "7.2.0",
+        "prometheus-client": "0.26.0",
+        "locust": "2.47.0",
+        "websocket-client": "1.9.2",
+        "selenium": "4.52.0",
+        "PyYAML": "6.0.3",
+        "psutil": "7.2.2",
+        "pydantic": "2.14.2"
+    },
+    "started_at": 1795980575.188624,
+    "status": "complete",
+    "docker": {
+        "version": {
+            "Platform": {
+                "Name": "Docker Desktop 4.78.0 (229452)"
+            },
+            "Version": "29.5.3",
+            "ApiVersion": "1.54",
+            "MinAPIVersion": "1.40",
+            "Os": "linux",
+            "Arch": "amd64",
+            "Components": [
+                {
+                    "Name": "Engine",
+                    "Version": "29.5.3",
+                    "Details": {
+                        "ApiVersion": "1.54",
+                        "Arch": "amd64",
+                        "BuildTime": "2026-06-03T17:59:56.000000000+00:00",
+                        "Experimental": "false",
+                        "GitCommit": "285b471",
+                        "GoVersion": "go1.26.4",
+                        "KernelVersion": "6.18.58.1-microsoft-standard-WSL2",
+                        "MinAPIVersion": "1.40",
+                        "Module": "github.com/moby/moby/v2",
+                        "ModuleVersion": "v2.0.0+unknown",
+                        "Os": "linux"
+                    }
+                },
+                {
+                    "Name": "containerd",
+                    "Version": "v2.2.4",
+                    "Details": {
+                        "GitCommit": "193637f7ee8ae5f5aa5248f49e7baa3e6164966e"
+                    }
+                },
+                {
+                    "Name": "runc",
+                    "Version": "1.3.5",
+                    "Details": {
+                        "GitCommit": "v1.3.5-0-g488fc13e"
+                    }
+                },
+                {
+                    "Name": "docker-init",
+                    "Version": "0.19.0",
+                    "Details": {
+                        "GitCommit": "de40ad0"
+                    }
+                }
+            ],
+            "GitCommit": "285b471",
+            "GoVersion": "go1.26.4",
+            "KernelVersion": "6.18.58.1-microsoft-standard-WSL2",
+            "BuildTime": "2026-06-03T17:59:56.000000000+00:00"
+        },
+        "images": {
+            "broker": {
+                "tag": "bbcc-benchmark-broker:local",
+                "id": "sha256:8499e2ad1eed82acc561a313f6bc64c8c3ef53312c09c568744b626f0a816288",
+                "digests": [
+                    "bbcc-benchmark-broker@sha256:8499e2ad1eed82acc561a313f6bc64c8c3ef53312c09c568744b626f0a816288"
+                ]
+            },
+            "native": {
+                "tag": "bbcc-benchmark-provider:local",
+                "id": "sha256:d09e469cfabbe647b47d3da5c6565b127a5caf63ecab66a70423d7e73d20a034",
+                "digests": [
+                    "bbcc-benchmark-provider@sha256:d09e469cfabbe647b47d3da5c6565b127a5caf63ecab66a70423d7e73d20a034"
+                ]
+            },
+            "chrome": {
+                "tag": "selenium/standalone-chrome:4.54.0-20261124",
+                "id": "sha256:fbce10ba3f369aa6d3c122a4cab9b7e72af2e80ac45f5e6c306f05b2ff83e270",
+                "digests": [
+                    "selenium/standalone-chrome@sha256:fbce10ba3f369aa6d3c122a4cab9b7e72af2e80ac45f5e6c306f05b2ff83e270"
+                ]
+            }
+        },
+        "engine": {
+            "Name": "docker-desktop",
+            "OSType": "linux",
+            "Architecture": "x86_64",
+            "NCPU": 12,
+            "MemTotal": 8297127936,
+            "CgroupVersion": "2",
+            "CgroupDriver": "cgroupfs",
+            "Warnings": null
+        }
+    },
+    "docker_runs": {
+        "mixed-monte-carlo-100000samples-2w-2c-r1": "mixed-monte-carlo-100000samples-2w-2c-r1/containers.json"
+    },
+    "browser_versions": {
+        "mixed-monte-carlo-100000samples-2w-2c-r1": [
+            "158.0.8127.88"
+        ]
+    },
+    "finished_at": 1795981224.3566809
+}

@@ -1,0 +1,135 @@
+{
+    "config": {
+        "name": "docker-monte-carlo-smoke",
+        "execution": {
+            "backend": "docker",
+            "docker": {
+                "build": true,
+                "broker_image": "bbcc-benchmark-broker:local",
+                "native_image": "bbcc-benchmark-provider:local",
+                "browser_images": {
+                    "chrome": "selenium/standalone-chrome:4.54.0-20261124",
+                    "firefox": "selenium/standalone-firefox:4.54.0-20261124",
+                    "edge": "selenium/standalone-edge:4.54.0-20261124"
+                },
+                "shm_size": "512m"
+            }
+        },
+        "broker": {
+            "url": "http://127.0.0.1:42079",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker",
+            "resources": {
+                "cpus": 0.5,
+                "memory": "512m",
+                "cpuset_cpus": null
+            }
+        },
+        "providers": {
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "instances": [
+                {
+                    "name": "native-small",
+                    "kind": "native",
+                    "browser": "chrome",
+                    "resources": {
+                        "cpus": 0.5,
+                        "memory": "512m",
+                        "cpuset_cpus": null
+                    }
+                },
+                {
+                    "name": "chrome-large",
+                    "kind": "browser",
+                    "browser": "chrome",
+                    "resources": {
+                        "cpus": 1.0,
+                        "memory": "2g",
+                        "cpuset_cpus": null
+                    }
+                }
+            ],
+            "kind": [
+                "browser"
+            ],
+            "transport": "http-polling",
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "chrome_trace": false,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 1,
+            "warmup_seconds": 2.0,
+            "workers": [
+                2
+            ],
+            "concurrent_clients": [
+                2
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 8,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 100,
+            "continue_on_job_failure": false
+        },
+        "tasks": [
+            {
+                "name": "monte-carlo-100000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [],
+                "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt",
+                "work_units": 100000.0,
+                "work_unit": "samples"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "127.0.0.1",
+            "port": 9474,
+            "interval_seconds": 0.5,
+            "final_scrape_seconds": 0.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "94d709076e13f979328dacae6a9ea31ccfbf5cfb",
+    "artifact_sha256": {
+        "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm": "7dd17f10e795dc2bdcce7867ffdb976afb27cbfadf828f3f186e5c56ba86cc39",
+        "example-jobs/monte-carlo/rust/build/input-100000.txt": "be41588c5f18c2c8b41b2fa6a41e2bcfd5c214b31222f8a81a17547cb4c983c8",
+        "example-jobs/monte-carlo/rust/build/expected-100000.txt": "030e53c14438674405796126bd608f69262d4a9e0839262f33a128c109631d19"
+    },
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "selenium": "4.52.0",
+        "prometheus-client": "0.26.0",
+        "PyYAML": "6.0.3",
+        "websocket-client": "1.9.2",
+        "locust": "2.47.0",
+        "docker": "7.2.0",
+        "psutil": "7.2.2",
+        "pydantic": "2.14.2"
+    },
+    "started_at": 1795974119.8321233,
+    "status": "failed",
+    "error": "(\"Connection broken: BrokenPipeError(32, 'Broken pipe')\", BrokenPipeError(32, 'Broken pipe'))",
+    "finished_at": 1795975140.035899
+}

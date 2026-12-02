@@ -1,0 +1,130 @@
+{
+    "config": {
+        "name": "primes-browser-scaling-benchmark",
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "binary": "target/release/broker"
+        },
+        "providers": {
+            "kind": "browser",
+            "transport": "http-polling",
+            "browser": "chromium",
+            "headless": true,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 1,
+            "warmup_seconds": 30.0,
+            "workers": [
+                1,
+                2,
+                4,
+                8
+            ],
+            "concurrent_clients": [
+                16
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 128,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "primes-1k",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    1000
+                ],
+                "expected_value": 168,
+                "workload": null,
+                "parameters": {}
+            },
+            {
+                "name": "primes-10k",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    10000
+                ],
+                "expected_value": 1229,
+                "workload": null,
+                "parameters": {}
+            },
+            {
+                "name": "primes-100k",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    100000
+                ],
+                "expected_value": 9592,
+                "workload": null,
+                "parameters": {}
+            },
+            {
+                "name": "primes-1m",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    1000000
+                ],
+                "expected_value": 78498,
+                "workload": null,
+                "parameters": {}
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 6.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "412dac99e52432b11ff73012dba1b982bf712e91",
+    "artifact_sha256": {
+        "example-jobs/primes/c++/primes.wasm": "ef6d2d1b740934260affd4530dfa10d54e00ac1ffa39916059fcc40314500cd5"
+    },
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.18.54.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "pydantic": "2.14.2",
+        "playwright": "1.64.1",
+        "prometheus-client": "0.26.0",
+        "psutil": "7.2.2",
+        "PyYAML": "6.0.3",
+        "locust": "2.47.0"
+    },
+    "started_at": 1793738196.4538114,
+    "status": "interrupted",
+    "browser_version": "156.0.8078.4",
+    "error": "SIGINT",
+    "finished_at": 1793739432.516982
+}

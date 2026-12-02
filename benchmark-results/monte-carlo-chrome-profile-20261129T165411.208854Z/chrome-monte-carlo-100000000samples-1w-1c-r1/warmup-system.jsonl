@@ -1,0 +1,2 @@
+{"sampled_at": 1795971264.7353544, "broker_available": true, "queue_depth": 0, "job_states": {"Queued": 0, "Running": 0, "Completed": 0, "Failed": 0}, "workers": [{"worker": "provider-1", "cpu_percent": 0.0, "memory_rss_bytes": 1110081536, "available": true, "error": null}]}
+{"sampled_at": 1795971266.644203, "broker_available": true, "queue_depth": 0, "job_states": {"Queued": 0, "Running": 0, "Completed": 1, "Failed": 0}, "workers": [{"worker": "provider-1", "cpu_percent": 71.25389691614478, "memory_rss_bytes": 1212076032, "available": true, "error": null}]}

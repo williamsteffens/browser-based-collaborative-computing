@@ -1,0 +1,44 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "monte-carlo-100000samples",
+        "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+        "args": [],
+        "stdin": "example-jobs/monte-carlo/rust/build/input-100000.txt",
+        "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt"
+    },
+    "payload": {
+        "module_hash": "7dd17f10e795dc2bdcce7867ffdb976afb27cbfadf828f3f186e5c56ba86cc39",
+        "args": [],
+        "stdin": {
+            "blob_id": "be41588c5f18c2c8b41b2fa6a41e2bcfd5c214b31222f8a81a17547cb4c983c8",
+            "size": 10
+        }
+    },
+    "experiment": {
+        "repetitions": 5,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1
+        ],
+        "concurrent_clients": [
+            1
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 32,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 1,
+    "browser": "chrome",
+    "jobs_per_run": null,
+    "duration": 30.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/home/w/uni/benchmarking/benchmark-results/e1-monte-carlo-benchmark-20261129T145833.737897Z/chrome-monte-carlo-100000samples-1w-1c-r1/warmup.jsonl",
+    "stats": "/home/w/uni/benchmarking/benchmark-results/e1-monte-carlo-benchmark-20261129T145833.737897Z/chrome-monte-carlo-100000samples-1w-1c-r1/warmup-locust.json"
+}

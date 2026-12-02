@@ -1,0 +1,197 @@
+{
+    "config": {
+        "name": "primes-browser-scaling-benchmark",
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker"
+        },
+        "providers": {
+            "kind": "browser",
+            "transport": "http-polling",
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 1,
+            "warmup_seconds": 30.0,
+            "workers": [
+                1,
+                2,
+                4,
+                8
+            ],
+            "concurrent_clients": [
+                16
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 128,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "primes-1k",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    1000
+                ],
+                "expected_value": 168,
+                "workload": null,
+                "parameters": {}
+            },
+            {
+                "name": "primes-10k",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    10000
+                ],
+                "expected_value": 1229,
+                "workload": null,
+                "parameters": {}
+            },
+            {
+                "name": "primes-100k",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    100000
+                ],
+                "expected_value": 9592,
+                "workload": null,
+                "parameters": {}
+            },
+            {
+                "name": "primes-1m",
+                "execution": "numeric_rpc",
+                "module": "example-jobs/primes/c++/primes.wasm",
+                "args": [],
+                "stdin": null,
+                "expected_stdout": null,
+                "function": "count_primes",
+                "arguments": [
+                    1000000
+                ],
+                "expected_value": 78498,
+                "workload": null,
+                "parameters": {}
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 6.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "07df857a588eba9dadc2111717e5b754455ca1c5",
+    "artifact_sha256": {
+        "example-jobs/primes/c++/primes.wasm": "ef6d2d1b740934260affd4530dfa10d54e00ac1ffa39916059fcc40314500cd5"
+    },
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "platform": "Linux-6.18.54.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "selenium": "4.52.0",
+        "psutil": "7.2.2",
+        "pydantic": "2.14.2",
+        "prometheus-client": "0.26.0",
+        "PyYAML": "6.0.3",
+        "locust": "2.47.0"
+    },
+    "started_at": 1794167564.778503,
+    "status": "interrupted",
+    "browser_versions": {
+        "chrome-primes-1k-1w-16c-r1": [
+            "157.0.8103.38"
+        ],
+        "chrome-primes-1k-2w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-1k-4w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-1k-8w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-10k-1w-16c-r1": [
+            "157.0.8103.38"
+        ],
+        "chrome-primes-10k-2w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-10k-4w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-10k-8w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-100k-1w-16c-r1": [
+            "157.0.8103.38"
+        ],
+        "chrome-primes-100k-2w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ],
+        "chrome-primes-100k-4w-16c-r1": [
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38",
+            "157.0.8103.38"
+        ]
+    },
+    "error": "SIGINT",
+    "finished_at": 1794168824.1943414
+}
