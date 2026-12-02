@@ -164,6 +164,22 @@ async fn jobs_reject_builtins_and_infer_core_command() {
     let work: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(work["execution"]["module_hash"], module["hash"]);
     assert_eq!(work["execution"]["wasi_version"], "preview1");
+
+    let job_id = work["job_id"].as_str().unwrap();
+    let status = app.clone().oneshot(
+        Request::builder().uri(format!("/jobs/{job_id}"))
+            .body(Body::empty()).unwrap(),
+    ).await.unwrap();
+    assert_eq!(status.headers()["x-provider-id"], worker_id.to_string());
+    assert_eq!(status.headers()["x-work-id"], work["id"].as_str().unwrap());
+    let attempts = app.oneshot(
+        Request::builder().uri(format!("/jobs/{job_id}/attempts"))
+            .body(Body::empty()).unwrap(),
+    ).await.unwrap();
+    let attempts = response_json(attempts).await;
+    assert_eq!(attempts.as_array().unwrap().len(), 1);
+    assert_eq!(attempts[0]["worker_id"], worker_id.to_string());
+    assert_eq!(attempts[0]["status"], "running");
 }
 
 async fn response_json(

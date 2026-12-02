@@ -50,6 +50,20 @@ pub async fn claim(
         timing.scheduling_latency_seconds.get_or_insert(elapsed);
     }
     inner.jobs.insert(work.job_id, JobStatus::Running);
+    let attempts = inner.attempts.entry(work.job_id).or_default();
+    if !attempts.iter().any(|attempt| attempt.work_id == work.id) {
+        attempts.push(crate::state::AttemptTiming {
+            work_id: work.id,
+            job_id: work.job_id,
+            worker_id,
+            attempt: work.attempts,
+            assigned_at: crate::state::timestamp(),
+            finished_at: None,
+            status: "running".into(),
+            computation_seconds: None,
+            phase_timings: None,
+        });
+    }
     tracing::info!(%worker_id, work_id = %work.id, job_id = %work.job_id,
         "work assigned");
     Ok(Some(work))
@@ -211,6 +225,15 @@ pub async fn complete(
         .output_blobs
         .retain(|(id, _, _)| *id != result.work_id);
     inner.jobs.insert(job_id, status);
+    if let Some(attempt) = inner.attempts.get_mut(&job_id)
+        .and_then(|attempts| attempts.iter_mut()
+            .find(|attempt| attempt.work_id == result.work_id))
+    {
+        attempt.finished_at = Some(crate::state::timestamp());
+        attempt.status = task_status.into();
+        attempt.computation_seconds = result.output.computation_seconds;
+        attempt.phase_timings = result.output.phase_timings.clone();
+    }
     Ok(())
 }
 
@@ -221,6 +244,13 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
         let reaped = inner.scheduler.reap_expired_excluding(&pending_work);
         for work in reaped.retried.iter().chain(reaped.exhausted.iter()) {
             inner.reaping_jobs.insert(work.job_id);
+            if let Some(attempt) = inner.attempts.get_mut(&work.job_id)
+                .and_then(|attempts| attempts.iter_mut()
+                    .find(|attempt| attempt.work_id == work.id))
+            {
+                attempt.finished_at = Some(crate::state::timestamp());
+                attempt.status = "lease_expired".into();
+            }
         }
         for work in &reaped.retried {
             tracing::warn!(job_id = %work.job_id, attempt = work.attempts,
@@ -387,6 +417,7 @@ mod tests {
             second.id, repeated.id,
             "repeat polls should retain the lease"
         );
+        assert_eq!(state.inner.read().await.attempts[&job_id].len(), 2);
         complete(&state, failed_result(worker_id, &second))
             .await
             .unwrap();
@@ -399,6 +430,15 @@ mod tests {
             super::super::job::get(&state, job_id).await,
             Some(JobStatus::Failed(_))
         ));
+        let inner = state.inner.read().await;
+        let attempts = &inner.attempts[&job_id];
+        assert_eq!(attempts.len(), 3);
+        assert_eq!(attempts[0].worker_id, worker_id);
+        assert_eq!(attempts[0].status, "queued");
+        assert_eq!(attempts[2].status, "failed");
+        assert!(attempts.iter().all(|attempt| {
+            attempt.finished_at.unwrap() >= attempt.assigned_at
+        }));
     }
 
     #[tokio::test]
@@ -471,6 +511,10 @@ mod tests {
 
         claim(&state, worker_id).await.unwrap().unwrap();
         reap_expired(&state).await.unwrap();
+
+        let attempts = state.inner.read().await.attempts[&job_id].clone();
+        assert_eq!(attempts[0].status, "lease_expired");
+        assert!(attempts[0].finished_at.is_some());
 
         assert!(matches!(
             super::super::job::get(&state, job_id).await,

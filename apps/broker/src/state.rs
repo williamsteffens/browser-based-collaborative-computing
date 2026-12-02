@@ -251,6 +251,27 @@ pub(crate) struct JobTiming {
     pub scheduling_latency_seconds: Option<f64>,
 }
 
+/// Broker-clock attempt intervals; provider phases remain elapsed durations.
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct AttemptTiming {
+    pub work_id: Uuid,
+    pub job_id: Uuid,
+    pub worker_id: Uuid,
+    pub attempt: u32,
+    pub assigned_at: f64,
+    pub finished_at: Option<f64>,
+    pub status: String,
+    pub computation_seconds: Option<f64>,
+    pub phase_timings: Option<protocol::PhaseTimings>,
+}
+
+pub(crate) fn timestamp() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+}
+
 #[derive(Default)]
 pub(crate) struct BrokerState {
     pub blobs: HashMap<String, Arc<[u8]>>,
@@ -259,6 +280,7 @@ pub(crate) struct BrokerState {
     pub programs: HashMap<String, String>,
     pub jobs: HashMap<Uuid, JobStatus>,
     pub job_timings: HashMap<Uuid, JobTiming>,
+    pub attempts: HashMap<Uuid, Vec<AttemptTiming>>,
     pub scheduler: Scheduler,
     pub providers: HashMap<Uuid, WorkerInfo>,
     pub pending_work: HashSet<Uuid>,
