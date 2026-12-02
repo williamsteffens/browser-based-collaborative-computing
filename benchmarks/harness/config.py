@@ -17,11 +17,62 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class Resources(Settings):
+    cpus: float | None = Field(default=None, ge=0.01)
+    memory: str | None = Field(default=None, pattern=r"^[1-9][0-9]*[kmg]$")
+    cpuset_cpus: str | None = Field(
+        default=None, pattern=r"^\d+(-\d+)?(,\d+(-\d+)?)*$",
+    )
+
+    @model_validator(mode="after")
+    def limits(self):
+        if self.memory:
+            size = int(self.memory[:-1]) * {
+                "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3,
+            }[self.memory[-1]]
+            if size < 6 * 1024 ** 2:
+                raise ValueError("Docker memory must be at least 6m")
+        for group in (self.cpuset_cpus or "").split(","):
+            if "-" in group:
+                first, last = map(int, group.split("-"))
+                if first > last:
+                    raise ValueError("CPU affinity ranges must be ascending")
+        return self
+
+
+class DockerSettings(Settings):
+    build: bool = True
+    broker_image: str = "bbcc-benchmark-broker:local"
+    native_image: str = "bbcc-benchmark-provider:local"
+    browser_images: dict[str, str] = Field(default_factory=lambda: {
+        browser: f"selenium/standalone-{browser}:4.54.0-20261124"
+        for browser in ("chrome", "firefox", "edge")
+    })
+    shm_size: str = Field(default="512m", pattern=r"^[1-9][0-9]*[kmg]$")
+
+
+class Execution(Settings):
+    backend: Literal["local", "docker"] = "local"
+    docker: DockerSettings = Field(default_factory=DockerSettings)
+
+
+class ProviderInstance(Settings):
+    name: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]*$")
+    kind: Literal["browser", "native"] = "browser"
+    browser: Literal["chrome", "firefox", "edge"] = "chrome"
+    resources: Resources = Field(default_factory=Resources)
+
+    @property
+    def runtime(self):
+        return "native" if self.kind == "native" else self.browser
+
+
 class Broker(Settings):
     url: str = "http://127.0.0.1:42069"
     managed: bool = True
     bind_host: str = "127.0.0.1"
     binary: str = "target/release/broker"
+    resources: Resources = Field(default_factory=Resources)
     # need to support multiple schedulers in the future, but for now we only support FIFO
     # its currently not set by the cli so need for the next line
     # scheduler: Literal["fifo", "fair"] = "fifo"
@@ -44,6 +95,8 @@ class Broker(Settings):
 
 
 class Providers(Settings):
+    resources: Resources = Field(default_factory=Resources)
+    instances: list[ProviderInstance] = Field(default_factory=list)
     kind: list[Literal["browser", "native"]] = Field(
         default_factory=lambda: ["browser"], min_length=1,
     )
@@ -61,10 +114,27 @@ class Providers(Settings):
 
     @property
     def runtimes(self):
+        if self.instances:
+            return ["mixed"]
         return [
             runtime for kind in self.kind
             for runtime in (self.browsers if kind == "browser" else ["native"])
         ]
+
+    def for_run(self, workers, runtime):
+        instances = self.instances[:workers] if self.instances else [
+            ProviderInstance(
+                name=f"provider-{index + 1}",
+                kind="native" if runtime == "native" else "browser",
+                browser="chrome" if runtime == "native" else runtime,
+            ) for index in range(workers)
+        ]
+        return [instance.model_copy(update={
+            "resources": Resources.model_validate({
+                **self.resources.model_dump(),
+                **instance.resources.model_dump(exclude_unset=True),
+            }),
+        }) for instance in instances]
 
     @field_validator("kind", mode="before")
     @classmethod
@@ -84,6 +154,9 @@ class Providers(Settings):
 
     @model_validator(mode="after")
     def browser_settings(self):
+        names = [instance.name.lower() for instance in self.instances]
+        if len(set(names)) != len(names) or "broker" in names:
+            raise ValueError("provider names must be unique and not broker")
         if len(set(self.kind)) != len(self.kind):
             raise ValueError("kind must not contain duplicates")
         self.browsers = [
@@ -125,6 +198,8 @@ class Task(Settings):
     args: list[str] = Field(default_factory=list)
     stdin: str | None = None
     expected_stdout: str = Field(min_length=1)
+    work_units: float = Field(default=1, gt=0)
+    work_unit: str = Field(default="jobs", min_length=1)
 
     @model_validator(mode="after")
     def contract(self):
@@ -182,6 +257,7 @@ class Output(Settings):
 
 class Experiment(Settings):
     name: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
+    execution: Execution = Field(default_factory=Execution)
     broker: Broker = Field(default_factory=Broker)
     providers: Providers = Field(default_factory=Providers)
     experiment: ExperimentSettings
@@ -229,6 +305,35 @@ class Experiment(Settings):
 
     @model_validator(mode="after")
     def matrix(self):
+        docker = self.execution.backend == "docker"
+        instances = self.providers.instances
+        if instances and max(self.experiment.workers) > len(instances):
+            raise ValueError("workers exceeds the number of provider instances")
+        budgets = [self.broker.resources, self.providers.resources] + [
+            instance.resources for instance in instances
+        ]
+        if not docker and (instances or any(
+            any(value is not None for value in budget.model_dump().values())
+            for budget in budgets
+        )):
+            raise ValueError("provider instances and resources require Docker")
+        if docker:
+            if not self.broker.managed:
+                raise ValueError("Docker requires a managed broker")
+            if (self.providers.grid_url or self.providers.broker_url
+                    or self.providers.browser_binary
+                    or self.providers.chrome_trace):
+                raise ValueError(
+                    "Docker manages browser endpoints and binaries; "
+                    "chrome_trace is supported only by the local backend"
+                )
+            runtimes = ({item.runtime for item in instances} if instances
+                        else set(self.providers.runtimes))
+            missing = runtimes - {"native"} - set(
+                self.execution.docker.browser_images,
+            )
+            if missing:
+                raise ValueError(f"missing Docker browser images: {missing}")
         names = [task.name for task in self.tasks]
         if len(set(names)) != len(names):
             raise ValueError("task names must be unique")

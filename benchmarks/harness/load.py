@@ -88,6 +88,9 @@ def run(plan_path):
                 "computation_seconds": None,
                 "phase_timings": None, "client_upload_seconds": 0.0,
                 "client_result_seconds": None,
+                "provider_id": None, "work_id": None,
+                "work_units": plan["task"].get("work_units", 1),
+                "work_unit": plan["task"].get("work_unit", "jobs"),
             }
             begin = time.perf_counter()
             self.job_deadline = (
@@ -117,6 +120,10 @@ def run(plan_path):
                 sample["job_id"] = job["id"]
                 while True:
                     response = self.call(f"/jobs/{job['id']}")
+                    sample["provider_id"] = response.headers.get(
+                        "x-provider-id",
+                    )
+                    sample["work_id"] = response.headers.get("x-work-id")
                     timing = response.headers.get(
                         "x-scheduling-latency-seconds",
                     )

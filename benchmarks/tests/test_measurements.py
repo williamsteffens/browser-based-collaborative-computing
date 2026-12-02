@@ -141,12 +141,39 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(result["scheduling_latency_median_seconds"], 0.1)
         self.assertEqual(result["scheduling_latency_p95_seconds"], 0.2)
 
+    def test_container_memory_and_broker_are_separate_from_provider_rss(self):
+        worker = {
+            "worker": "provider-1", "role": "provider", "available": True,
+            "cpu_percent": 50, "container_memory_bytes": 4096,
+            "memory_rss_bytes": None,
+        }
+        result = summarize_system([{
+            "queue_depth": 0, "workers": [worker, {
+                **worker, "role": "broker", "cpu_percent": 100,
+                "container_memory_bytes": 8192,
+            }],
+        }])
+        self.assertEqual(result["total_worker_cpu_percent_mean"], 50)
+        self.assertEqual(result["total_worker_container_memory_bytes_peak"],
+                         4096)
+        self.assertIsNone(result["total_worker_memory_rss_bytes_peak"])
+
+    def test_useful_work_excludes_failed_and_drain_jobs(self):
+        rows = [{
+            "success": success, "during_window": window,
+            "latency_seconds": 1, "work_units": 100000,
+        } for success, window in ((True, True), (False, True), (True, False))]
+        result = summarize(rows, 2)
+        self.assertEqual(result["validated_work_units"], 100000)
+        self.assertEqual(result["work_units_per_second"], 50000)
+
     def test_export_and_saved_queue_resource_snapshot(self):
         settings = SimpleNamespace(port=0, host="127.0.0.1")
         with patch("benchmarks.harness.metrics.start_http_server") as server:
             server.return_value = (Mock(), Mock())
             metrics = Metrics(settings)
         labels = ("test", "task", "1", "1", "1", "chrome")
+        metrics.provider_names = {"uuid-a": "provider-1"}
         resources = [{"worker": "provider-1", "cpu_percent": 25,
                       "memory_rss_bytes": 4096, "available": True,
                       "error": None}]
@@ -161,12 +188,18 @@ class MeasurementTests(unittest.TestCase):
             "success": True, "during_window": True,
             "latency_seconds": 1, "scheduling_latency_seconds": 0.25,
             "computation_seconds": 0.001,
+            "provider_id": "uuid-a", "work_units": 100000,
+            "work_unit": "samples",
         })
         exported = generate_latest(metrics.registry).decode()
         self.assertIn("bbcc_benchmark_scheduling_seconds_count", exported)
         self.assertIn("bbcc_benchmark_computation_seconds_count", exported)
         self.assertIn("bbcc_benchmark_worker_cpu_percent", exported)
         self.assertIn("bbcc_benchmark_worker_memory_rss_bytes", exported)
+        self.assertIn("bbcc_benchmark_provider_validated_work_units_total",
+                      exported)
+        self.assertIn('provider="provider-1"', exported)
+        self.assertIn('unit="samples"', exported)
         with patch("benchmarks.harness.metrics.get_json", side_effect=OSError):
             missing = metrics.snapshot(labels, "http://unused")
         self.assertIsNone(missing["queue_depth"])

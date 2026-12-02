@@ -14,6 +14,7 @@ from pathlib import Path
 from benchmarks.harness.report import (
     CHART_SCRIPT, chart_data, load_runs, read_records, report, scaling_chart,
     timeline_chart,
+    provider_chart,
 )
 
 
@@ -83,6 +84,87 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([run["browser"] for run in runs],
                          ["chrome", "native"] * 3)
         self.assertEqual(runs[1]["status"], "finished")
+
+    def test_provider_activity_counts_validated_work_once(self):
+        run = load_runs(self.directory, self.config)[0]
+        run["provider_map"] = {"uuid-a": "native-small"}
+        run["stats"]["finished_at"] = 104
+        sample = {
+            **self.samples[0], "job_id": "job-a", "work_id": "work-2",
+            "provider_id": "uuid-a", "work_units": 100000,
+            "work_unit": "samples",
+        }
+        run["samples"] = [sample, sample, {
+            **sample, "job_id": "invalid", "finished_at": 103,
+            "success": False, "error": "stdout mismatch",
+        }]
+        run["attempts"] = [{
+            "job_id": "job-a", "work_id": f"work-{index}",
+            "worker_id": "uuid-a", "provider": "native-small",
+            "attempt": index, "assigned_at": 100 + index * 0.1,
+            "finished_at": 100.5 + index * 0.1,
+            "status": "queued" if index == 1 else "completed",
+            "computation_seconds": 0.1,
+            "phase_timings": {
+                "startup_seconds": 0.01, "download_seconds": 0.01,
+                "setup_seconds": 0.02, "output_upload_seconds": 0.01,
+            },
+        } for index in (1, 2)]
+        run["system"] = [{
+            "sampled_at": 101, "workers": [{
+                "worker": "native-small", "scope": "container",
+                "cpu_quota_percent": 80, "cpu_percent": 40,
+                "memory_limit_percent": 50,
+                "container_memory_bytes": 128,
+                "memory_limit_bytes": 256,
+                "throttled_periods_percent": 20,
+            }],
+        }]
+        figure = provider_chart(run)
+        completions = next(trace for trace in figure.data
+                           if trace.name == "native-small"
+                           and trace.xaxis == "x2")
+        self.assertEqual(list(completions.y), [0, 100000, 100000])
+        execution = next(trace for trace in figure.data
+                         if trace.name == "Execution")
+        self.assertEqual(list(execution.x), [0.1, 0.1])
+        self.assertTrue(any(trace.name.startswith("Failed / retried")
+                            for trace in figure.data))
+        self.assertTrue(any(trace.name.startswith("Client failure")
+                            for trace in figure.data))
+        cpu = next(trace for trace in figure.data if trace.xaxis == "x3")
+        self.assertEqual(list(cpu.y), [80])
+        self.assertIn("samples", figure.layout.annotations[1].text)
+
+    def test_mixed_runs_and_unmeasured_attempts(self):
+        self.config["providers"]["instances"] = [{"name": "provider-a"}]
+        runs = load_runs(self.directory, self.config)
+        self.assertTrue(all(run["browser"] == "mixed" for run in runs))
+        run = runs[0]
+        run["stats"] = {"started_at": 100, "finished_at": 102}
+        run["attempts"] = [{
+            "job_id": "job-a", "work_id": "work-a", "worker_id": "uuid-a",
+            "attempt": 1, "assigned_at": 100.5, "finished_at": 101.5,
+            "status": "lease_expired", "phase_timings": None,
+        }]
+        figure = provider_chart(run)
+        unknown = next(trace for trace in figure.data
+                       if trace.name == "Other / unmeasured")
+        self.assertEqual(list(unknown.x), [1])
+        self.assertEqual(list(unknown.base), [0.5])
+        self.assertIsNotNone(provider_chart(None))
+
+    def test_oom_startup_failure_remains_selectable_without_job_samples(self):
+        folder = self.directory / "native-task-4w-1c-r1"
+        folder.mkdir()
+        (folder / "containers.json").write_text(json.dumps({
+            "containers": {"provider-1": {
+                "state": {"OOMKilled": True}, "oom_events": [],
+            }},
+        }))
+        html = report(self.directory).read_text()
+        self.assertIn("native-task-4w-1c-r1</option>", html)
+        self.assertIn("Docker OOM event: provider-1", html)
 
 
     def test_standalone_html_preserves_artifacts(self):

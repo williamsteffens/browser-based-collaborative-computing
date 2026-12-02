@@ -18,6 +18,7 @@ LABELS = (
 
 class Metrics:
     def __init__(self, settings):
+        self.provider_names = {}
         self.registry = CollectorRegistry()
         self.jobs = Counter(
             "bbcc_benchmark_jobs", "Observed terminal job samples",
@@ -43,7 +44,7 @@ class Metrics:
         worker_labels = LABELS + ("worker",)
         self.cpu = Gauge(
             "bbcc_benchmark_worker_cpu_percent",
-            "Provider process-tree CPU percent; 100 is one core",
+            "Process-tree or container CPU percent; 100 is one core",
             worker_labels, registry=self.registry,
         )
         self.memory = Gauge(
@@ -55,6 +56,31 @@ class Metrics:
             "bbcc_benchmark_worker_resources_available",
             "Whether the latest provider resource sample succeeded",
             worker_labels, registry=self.registry,
+        )
+        self.container_gauges = {
+            field: Gauge(
+                f"bbcc_benchmark_worker_{field}", description,
+                worker_labels, registry=self.registry,
+            ) for field, description in (
+                ("container_memory_bytes", "Container memory including cache"),
+                ("memory_limit_bytes", "Applied container hard memory limit"),
+                ("cpu_quota_percent", "CPU usage as percent of CPU quota"),
+                ("memory_limit_percent", "Memory as percent of hard limit"),
+                ("throttled_periods_percent",
+                 "Percent of CPU scheduling periods throttled in interval"),
+                ("throttled_seconds", "Cumulative CPU throttled seconds"),
+                ("oom_killed", "Docker reports container was OOM killed"),
+            )
+        }
+        self.provider_jobs = Counter(
+            "bbcc_benchmark_provider_validated_jobs",
+            "Validated job completions by provider", LABELS + ("provider",),
+            registry=self.registry,
+        )
+        self.provider_work = Counter(
+            "bbcc_benchmark_provider_validated_work_units",
+            "Validated useful work by provider and unit",
+            LABELS + ("provider", "unit"), registry=self.registry,
         )
         self.state = Gauge(
             "bbcc_benchmark_broker_jobs", "Sampled broker job state",
@@ -78,6 +104,7 @@ class Metrics:
         )
 
     def begin(self, labels):
+        self.provider_names = {}
         for outcome in ("success", "failure"):
             for period in ("window", "drain"):
                 self.jobs.labels(*labels, outcome, period).inc(0)
@@ -92,6 +119,13 @@ class Metrics:
         if scheduling is not None:
             self.scheduling.labels(*labels).observe(scheduling)
         if sample["success"]:
+            provider = sample.get("provider_id")
+            if provider and sample["during_window"]:
+                provider = self.provider_names.get(provider, provider)
+                self.provider_jobs.labels(*labels, provider).inc()
+                self.provider_work.labels(
+                    *labels, provider, sample.get("work_unit", "jobs"),
+                ).inc(sample.get("work_units", 1))
             computation = sample.get("computation_seconds")
             if computation is not None:
                 self.computation.labels(*labels).observe(computation)
@@ -114,6 +148,11 @@ class Metrics:
                 worker["memory_rss_bytes"]
                 if worker["memory_rss_bytes"] is not None else float("nan")
             )
+            for field, gauge in self.container_gauges.items():
+                value = worker.get(field)
+                gauge.labels(*values).set(
+                    value if value is not None else float("nan"),
+                )
         try:
             statuses = get_json(base, "/jobs/status").values()
             providers = get_json(base, "/providers/status")

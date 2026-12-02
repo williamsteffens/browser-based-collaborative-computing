@@ -69,6 +69,8 @@ def load_runs(directory, config):
             if kind == "browser" else ["native"]
         )
     ]
+    if providers.get("instances"):
+        browsers = ["mixed"]
     runs = []
     for task, workers, clients, repetition, browser in itertools.product(
         config["tasks"], experiment["workers"],
@@ -103,6 +105,17 @@ def load_runs(directory, config):
             "clients": clients, "repetition": repetition,
             "browser": browser, "samples": samples, "stats": stats,
             "summary": summary,
+            "attempts": read_records(folder / "measured-attempts.jsonl"),
+            "system": read_records(folder / "measured-system.jsonl"),
+            "provider_map": (
+                json.loads((folder / "providers.json").read_text())
+                if (folder / "providers.json").exists() else {}
+            ),
+            "containers": (
+                json.loads((folder / "containers.json").read_text())
+                .get("containers", {})
+                if (folder / "containers.json").exists() else {}
+            ),
             "status": (
                 "finished" if finished else
                 "unfinished" if folder.exists() else "missing"
@@ -162,7 +175,7 @@ def timeline_chart(run):
     if run is not None:
         samples = sorted(run["samples"], key=lambda item: item["finished_at"])
         start = run["stats"].get("started_at", min(
-            sample["started_at"] for sample in samples
+            (sample["started_at"] for sample in samples), default=0,
         ))
         for label, color, selected in (
             ("Window success", "#1f77b4", [
@@ -211,6 +224,220 @@ def timeline_chart(run):
     figure.update_xaxes(title_text="Seconds since measurement start")
     figure.update_yaxes(title_text="Latency (s)", row=1, col=1)
     figure.update_yaxes(title_text="Successes", row=2, col=1)
+    return figure
+
+
+def provider_chart(run):
+    """Keep useful output and resource consumption on one shared time axis."""
+    system = run.get("system", []) if run else []
+    container_scope = bool(run and run.get("containers")) or any(
+        worker.get("scope") == "container"
+        for sample in system for worker in sample.get("workers", [])
+    )
+    unit = next((sample.get("work_unit", "jobs")
+                 for sample in run["samples"]), "jobs") if run else "jobs"
+    figure = make_subplots(
+        rows=5, cols=1, shared_xaxes=True, vertical_spacing=0.07,
+        subplot_titles=(
+            "Provider activity (phase boundaries reconstructed)",
+            f"Cumulative validated work ({unit})",
+            "CPU (% of quota)" if container_scope else "CPU (% of one core)",
+            "Container memory (% of limit)" if container_scope
+            else "Process-tree RSS (MiB)",
+            "CPU scheduling periods throttled (%)",
+        ),
+        row_heights=[0.28, 0.24, 0.18, 0.18, 0.12],
+    )
+    if run:
+        samples = run["samples"]
+        attempts = run.get("attempts", [])
+        mapping = run.get("provider_map", {})
+        start = run["stats"].get("started_at", min(
+            (sample["started_at"] for sample in samples), default=0,
+        ))
+        end = run["stats"].get("finished_at", max(
+            [sample["finished_at"] for sample in samples] + [start],
+        ))
+        names = sorted(set(mapping.values()) | {
+            worker["worker"] for sample in system
+            for worker in sample.get("workers", [])
+        } | {attempt.get("provider", attempt["worker_id"])
+             for attempt in attempts})
+        colors = {name: qualitative.Plotly[index % len(qualitative.Plotly)]
+                  for index, name in enumerate(names)}
+        phases = {
+            "Startup": "#9467bd", "Download": "#17becf",
+            "Runtime setup": "#ff7f0e", "Execution": "#2ca02c",
+            "Output upload": "#1f77b4", "Other / unmeasured": "#bdbdbd",
+        }
+        bars = {phase: [] for phase in phases}
+        terminal = []
+        for attempt in attempts:
+            name = attempt.get("provider", attempt["worker_id"])
+            assigned = attempt["assigned_at"]
+            finished = attempt.get("finished_at") or end
+            timings = attempt.get("phase_timings")
+            computation = attempt.get("computation_seconds")
+            segments = []
+            if timings is not None and computation is not None:
+                segments = [
+                    ("Startup", timings.get("startup_seconds")),
+                    ("Download", timings.get("download_seconds")),
+                    ("Runtime setup", timings.get("setup_seconds")),
+                    ("Execution", computation),
+                    ("Output upload", timings.get("output_upload_seconds")),
+                ]
+                if (any(seconds is None or seconds < 0
+                        for _, seconds in segments)
+                        or sum(seconds for _, seconds in segments)
+                        > finished - assigned + 1e-6):
+                    segments = []
+            cursor = assigned
+            detail = (f"Job {attempt['job_id']}<br>"
+                      f"Attempt {attempt['attempt']}: {attempt['status']}")
+            for phase, seconds in segments:
+                if seconds > 0:
+                    bars[phase].append((name, cursor - start, seconds, detail))
+                cursor += seconds
+            if finished > cursor:
+                bars["Other / unmeasured"].append((
+                    name, cursor - start, finished - cursor, detail,
+                ))
+            if attempt["status"] != "completed":
+                terminal.append((name, finished - start, detail))
+        for phase, rows in bars.items():
+            if rows:
+                figure.add_trace(go.Bar(
+                    name=phase, orientation="h",
+                    y=[row[0] for row in rows],
+                    base=[row[1] for row in rows],
+                    x=[row[2] for row in rows],
+                    customdata=[row[3] for row in rows],
+                    marker_color=phases[phase], width=0.55,
+                    hovertemplate=("%{y}<br>%{customdata}<br>"
+                                   + phase + ": %{x:.4f}s<extra></extra>"),
+                ), row=1, col=1)
+        if terminal:
+            figure.add_trace(go.Scatter(
+                name="Failed / retried / unfinished attempt", mode="markers",
+                y=[row[0] for row in terminal],
+                x=[row[1] for row in terminal],
+                text=[row[2] for row in terminal],
+                marker={"symbol": "x", "color": "#d62728", "size": 9},
+                hovertemplate="%{y}<br>%{text}<extra></extra>",
+            ), row=1, col=1)
+        winners = {attempt["work_id"]: attempt for attempt in attempts}
+        completions = {}
+        seen = set()
+        for sample in sorted(samples, key=lambda row: row["finished_at"]):
+            identity = sample.get("job_id")
+            if not sample["success"] or identity is None or identity in seen:
+                continue
+            seen.add(identity)
+            attempt = winners.get(sample.get("work_id"), {})
+            provider = sample.get("provider_id") or attempt.get("worker_id")
+            if not provider:
+                continue
+            name = mapping.get(provider, provider)
+            completions.setdefault(name, []).append(sample)
+        for name, rows in completions.items():
+            x, y, total = [0], [0], 0
+            for sample in rows:
+                total += sample.get("work_units", 1)
+                x.append(sample["finished_at"] - start)
+                y.append(total)
+            figure.add_trace(go.Scatter(
+                name=name, legendgroup=name, mode="lines",
+                x=x + [end - start], y=y + [total],
+                line={"shape": "hv", "color": colors.get(name)},
+                hovertemplate=("%{x:.2f}s: %{y:,.2f} " + unit
+                               + "<extra>%{fullData.name}</extra>"),
+            ), row=2, col=1)
+        rejected = []
+        for sample in samples:
+            if sample["success"] or not sample.get("provider_id"):
+                continue
+            provider = sample["provider_id"]
+            rejected.append((mapping.get(provider, provider), sample))
+        if rejected:
+            figure.add_trace(go.Scatter(
+                name="Client failure / validation rejected", mode="markers",
+                y=[name for name, _ in rejected],
+                x=[sample["finished_at"] - start for _, sample in rejected],
+                text=[sample.get("error") for _, sample in rejected],
+                marker={"symbol": "diamond-open", "color": "#d62728"},
+                hovertemplate="%{y}<br>%{text}<extra></extra>",
+            ), row=1, col=1)
+        fields = (
+            (3, "cpu_quota_percent" if container_scope else "cpu_percent"),
+            (4, "memory_limit_percent" if container_scope
+             else "memory_rss_bytes"),
+            (5, "throttled_periods_percent"),
+        )
+        for name in names:
+            rows = [(sample["sampled_at"] - start, worker)
+                    for sample in system
+                    for worker in sample.get("workers", [])
+                    if worker["worker"] == name]
+            for index, field in fields:
+                values = [worker.get(field) for _, worker in rows]
+                if not any(value is not None for value in values):
+                    continue
+                if field == "memory_rss_bytes":
+                    values = [value / 2 ** 20 if value is not None else None
+                              for value in values]
+                figure.add_trace(go.Scatter(
+                    name=name, legendgroup=name,
+                    showlegend=(name not in completions and index == 3),
+                    mode="lines", x=[at for at, _ in rows], y=values,
+                    line={"color": colors[name]}, connectgaps=False,
+                    customdata=[[
+                        worker.get("cpu_percent"),
+                        worker.get("container_memory_bytes"),
+                        worker.get("memory_limit_bytes"),
+                        worker.get("throttled_seconds"),
+                        worker.get("oom_killed"),
+                    ] for _, worker in rows],
+                    hovertemplate=(
+                        "%{x:.2f}s: %{y:.2f}<br>CPU (% one core): "
+                        "%{customdata[0]}<br>Container memory (bytes): "
+                        "%{customdata[1]} / %{customdata[2]}<br>"
+                        "Throttled (s): %{customdata[3]}<br>"
+                        "OOM killed: %{customdata[4]}"
+                        "<extra>%{fullData.name}</extra>"
+                    ),
+                ), row=index, col=1)
+        if container_scope:
+            for row in (3, 4):
+                figure.add_hline(y=100, line_dash="dot", row=row, col=1)
+        window = run["stats"].get("window_seconds")
+        if window is not None:
+            figure.add_vline(x=window, line_dash="dash", line_color="gray")
+        figure.update_layout(
+            title=f"Provider work and resources: {run['name']}",
+        )
+        if not attempts:
+            figure.add_annotation(
+                text="No attempt records available for this run",
+                xref="paper", yref="paper", x=0.5, y=1, showarrow=False,
+            )
+        oom = [name for name, container in run.get("containers", {}).items()
+               if container.get("state", {}).get("OOMKilled")
+               or container.get("oom_events")]
+        if oom:
+            figure.add_annotation(
+                text="Docker OOM event: " + escape(", ".join(oom)),
+                xref="paper", yref="paper", x=0.5, y=1.07,
+                showarrow=False, font={"color": "#d62728"},
+            )
+    figure.update_layout(
+        height=1250, barmode="overlay", template="plotly_white",
+        margin={"t": 100, "b": 100, "l": 110, "r": 30},
+        legend={"orientation": "h", "y": -0.08},
+    )
+    figure.update_yaxes(type="category", row=1, col=1)
+    figure.update_xaxes(title_text="Seconds since measurement start",
+                       row=5, col=1)
     return figure
 
 
@@ -294,6 +521,10 @@ function metricLabel(field) {
         computation_mean_seconds: "Mean computation time (s)",
         computation_p95_seconds: "95th-percentile computation time (s)",
         throughput_jobs_per_second: "Throughput (jobs/s)",
+        work_units_per_second: "Validated work units/s",
+        validated_work_units: "Validated work units",
+        total_worker_container_memory_bytes_mean:
+            "Mean provider container memory (bytes)",
         failure_rate: "Failure rate"
     }[field] || field.replaceAll("_", " "));
 }
@@ -766,9 +997,16 @@ requestAnimationFrame(() => requestAnimationFrame(async () => {
         const selector = document.getElementById("run-selector");
         const showTimeline = () => {
             const figure = read("timeline-data-" + (selector.value || "0"));
-            return Plotly.react(
-                "timeline", figure.data, figure.layout, config
+            const providers = read(
+                "provider-data-" + (selector.value || "0")
             );
+            return Promise.all([
+                Plotly.react("timeline", figure.data, figure.layout, config),
+                Plotly.react(
+                    "provider-timeline", providers.data,
+                    providers.layout, config
+                )
+            ]);
         };
         selector.addEventListener("change", () => {
             showTimeline().catch(error => {
@@ -990,7 +1228,9 @@ def report(directory, output=None):
         "These results include profiling overhead.</p>"
         if manifest["config"]["providers"].get("chrome_trace") else ""
     )
-    available = [run for run in runs if run["samples"]]
+    available = [run for run in runs if any(
+        run[field] for field in ("samples", "attempts", "system", "containers")
+    )]
     options = "".join(
         f'<option value="{index}">{escape(run["name"])}</option>'
         for index, run in enumerate(available)
@@ -998,6 +1238,10 @@ def report(directory, output=None):
     charts = chart_data("scaling-data", scaling_chart(runs))
     charts += "".join(
         chart_data(f"timeline-data-{index}", timeline_chart(run))
+        for index, run in enumerate(available or [None])
+    )
+    charts += "".join(
+        chart_data(f"provider-data-{index}", provider_chart(run))
         for index, run in enumerate(available or [None])
     )
     custom_rows = [{
@@ -1134,7 +1378,20 @@ def report(directory, output=None):
         f"<select id='run-selector' disabled>{options}</select></label>"
         "<div class='chart-scroll' tabindex='0' role='region' "
         "aria-label='Run timeline'>"
-        "<div id='timeline' style='min-height:750px'></div></div></section>"
+        "<div id='timeline' style='min-height:750px'></div></div>"
+        "<p class='help'>Provider activity uses broker-clock attempt "
+        "intervals. "
+        "Phase boundaries are reconstructed sequentially from provider "
+        "durations; gaps inside attempts are other or unmeasured overhead. "
+        "Execution blocks show wall time. Cumulative work counts validated "
+        "jobs once, including drain completions after the dashed measurement "
+        "boundary. Retries and failed validation earn no work. Container "
+        "memory includes cache and is distinct from process RSS. Missing "
+        "limits or unsupported metrics appear as gaps. Throttling is the "
+        "percentage of scheduling periods throttled, not CPU usage.</p>"
+        "<div id='provider-timeline' style='min-height:1250px' "
+        "role='img' aria-label='Provider activity, validated work, CPU, "
+        "memory and throttling timelines'></div></section>"
         "<section class='panel' id='runs' aria-labelledby='runs-title'>"
         "<div class='section-heading'><div><h2 id='runs-title'>Runs</h2>"
         "<p class='muted'>Completion status and recorded job counts. "

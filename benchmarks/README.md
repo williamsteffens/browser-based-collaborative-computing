@@ -198,6 +198,38 @@ A shared `browser_binary` requires a single browser. `browser_arguments` apply
 to all selected browsers, so use arguments supported by every selected browser.
 Grid must have slots for each selected browser; local runs need them installed.
 
+### Chrome performance traces
+
+Set `providers.chrome_trace: true` to record local Chrome providers through
+the Chrome DevTools Protocol. Tracing is off by default and requires no
+changes to the provider. Native providers and other browsers are not traced;
+remote Selenium Grid tracing is not supported.
+
+A small profiling configuration is provided:
+
+```bash
+python -m benchmarks.harness \
+    --config benchmarks/configs/profile_monte_carlo.yml
+```
+
+Each provider gets a separate `provider-N-trace.json` in its run directory.
+Recording starts after warmup drains and stops after the measured phase,
+before browsers are closed. This captures per-job Web Worker creation,
+JavaScript CPU samples, WASM activity, compilation, and browser timeline
+events. Browser launch and warmup are excluded. Function names depend on the
+available symbol information; stripped WASM can show generated names.
+
+The report marks Chrome profiling as enabled and adds trace links in
+**Runs → Profiles**. Hover over a link for the full file path. In Chrome
+DevTools' **Performance** panel, use **Load trace** to select that JSON file,
+or drag the file from your file manager into the panel. The report
+does not embed trace files; keep the run directories when sharing them.
+
+Use short, separate profiling runs because sampling adds overhead and traces
+can be large. Profiling results should not be mixed with normal benchmark
+results. Collection failures produce an error log linked from the report;
+incomplete trace files are not offered as downloads.
+
 ### Selenium Grid
 
 Local execution is the default. To create sessions on a Grid, configure:
@@ -231,6 +263,141 @@ Queue, scheduling, computation, throughput, and latency metrics work with Grid.
 Remote CPU/memory are saved as unavailable with null values: local process
 monitoring cannot inspect Grid-node browsers. Collect node metrics separately
 when running remotely. Local runs retain process-tree CPU/memory sampling.
+
+### Docker execution and individual provider budgets
+
+The local backend remains the default. For a local Docker daemon running Linux
+containers, install the Python requirements and run:
+
+```bash
+python -m benchmarks.harness --config benchmarks/configs/docker_resources.yml
+```
+
+The Docker backend builds the existing broker and native-provider Dockerfile
+targets and resolves browser images before running the experiment matrix.
+The broker image also builds and serves the browser-provider assets. The
+Python harness, Selenium controller, and Locust load generator run on the host.
+Every run owns a new bridge network, one broker container, and one container
+per provider. Browser containers run one Selenium session each. PostgreSQL
+is not started: the broker uses in-memory storage, matching the local default.
+The ordinary application Compose stack is not used for benchmarks.
+
+```yaml
+execution:
+    backend: docker
+broker:
+    resources:
+        cpus: 1.0
+        memory: 1g
+providers:
+    resources:
+        cpus: 1.0
+        memory: 2g
+    instances:
+        - name: native-small
+          kind: native
+          resources:
+              cpus: 0.5
+              memory: 1g
+        - name: chrome-large
+          kind: browser
+          browser: chrome
+          resources:
+              cpus: 2.0
+              memory: 4g
+              # cpuset_cpus: "2-3"
+```
+
+`providers.resources` supplies defaults; each named instance overrides only
+the fields it specifies. Each container receives its own budget. With
+`instances`, each run uses the first `experiment.workers` entries, and the
+runtime label is `mixed`; `kind` and `browsers` no longer generate separate
+runs. Provider names must be unique and cannot be `broker`. Worker counts
+cannot exceed the instance list. Without `instances`, the existing runtime
+matrix remains in effect and every provider receives the shared defaults.
+
+CPU quotas express logical CPU time, not reserved cores. Optional
+`cpuset_cpus` restricts execution to specific logical CPUs. Memory accepts
+integer Docker sizes such as `512m`, `1g`, or `2048m`; every configured memory
+limit also sets the combined memory/swap limit to the same value to disable
+container swap. Limits apply to the whole provider, including browser
+subprocesses or Wasmtime. They do not change the separate WASM guest memory
+limit (256 MiB by default). Choose limits that fit your browser and workload.
+See [Docker resource constraints](https://docs.docker.com/engine/containers/resource_constraints/).
+
+`execution.docker.build: false` reuses existing broker/native images. Image
+names can be set with `broker_image`, `native_image`, and a `browser_images`
+map keyed by `chrome`, `firefox`, or `edge`. Defaults use dated
+[Selenium standalone images](https://github.com/SeleniumHQ/docker-selenium).
+Missing browser images are pulled before any measurements. Resolved image
+IDs are used for every run, even if tags subsequently change. Browser shared
+memory defaults to `512m`; set `execution.docker.shm_size` to adjust it. It is
+part of the container memory budget when used.
+
+The SDK uses the local Docker socket or `DOCKER_HOST`; Docker CLI contexts
+are not read. Remote Docker, external brokers, external Selenium Grid,
+custom browser binaries, and Chrome tracing are excluded from this backend.
+For WSL, enable Docker Desktop integration for the distro. CPU affinity and
+limits refer to the daemon's Linux host/VM. Docker warnings and engine/cgroup
+details are recorded so unsupported limits can be identified.
+
+The manifest records Docker version, engine details, resolved image IDs and
+digests, and a per-run reference to `containers.json`, which saves requested
+budgets, applied Docker host configuration, exit state, and OOM events.
+`docker-build.log` records builds. Teardown saves container logs and removes
+owned containers, anonymous volumes, and the run network on success or
+failure. Built/pulled images remain cached. SIGINT/SIGTERM use the existing
+drain-and-cleanup path; forced process termination can leave owned resources.
+
+### Provider activity and useful work
+
+The offline report's run selector now includes a provider activity timeline,
+cumulative validated work by provider, and CPU, memory, and throttling traces
+on a shared time axis. Failed, retried, expired, and client-rejected attempts
+are marked; idle time is blank. Each provider currently executes one job at a
+time. Broker resource traces appear alongside provider traces.
+
+Broker assignment and completion timestamps delimit attempts. Phase
+boundaries inside each attempt are reconstructed from provider-measured
+startup, download, setup, execution, and output-upload durations. They are
+illustrative boundaries, not synchronized phase timestamps. Other overhead
+remains separate. Missing phase timings show an unmeasured attempt interval.
+Execution duration is wall time, not CPU time. Attempt telemetry is retained
+in memory for the broker lifetime; it is not restored from PostgreSQL.
+
+Task work defaults to one `job`. To compare useful work for Monte Carlo job
+sizes, configure the known sample count explicitly:
+
+```yaml
+tasks:
+    - name: monte-carlo-100000samples
+      work_units: 100000
+      work_unit: samples
+      # module, stdin, expected_stdout as in e1_monte_carlo.yml
+```
+
+Only successful stdout validation earns work. Each job is counted once;
+retries do not earn additional work. The cumulative chart includes drain
+completions beyond the dashed measurement boundary; throughput summaries
+and live validated-work counters count only measurement-window completions.
+Work units describe the configured input size, not measured instruction
+counts. Use the same unit when comparing tasks.
+
+`providers.json` maps broker provider IDs to stable names, and
+`measured-attempts.jsonl` (or `warmup-attempts.jsonl`) retains attempt IDs,
+provider IDs, broker intervals, retry status, and provider phase durations.
+Attribution is collected after the load phase, outside job latency timing.
+Older brokers/reports without attribution still render the existing charts;
+attempt-collection errors are saved alongside the samples.
+
+Docker resource samples distinguish `container_memory_bytes` (including
+cache) from local `memory_rss_bytes`; they are never combined in a memory
+summary. CPU is shown relative to the applied quota and memory relative to
+the applied hard limit, with absolute values in hover details. Throttling
+is the percentage of scheduling periods throttled during the sample
+interval; cumulative throttled seconds are also retained. Missing limits or
+unsupported counters stay unknown. Docker OOM state is sampled and Engine
+OOM events are collected during teardown, including for failed runs.
 
 ### Workload types
 
@@ -312,9 +479,11 @@ provide exact per-run analysis. Computation timing is recorded separately from e
 `JOB` entry; do not interpret their combined total as job throughput.
 
 Local workers share one machine's resources. Record machine/network topology for
-distributed experiments. Browser polling currently sleeps one second between
-some operations and recreates its execution worker per job; interpret small
-workload latency and warmup effects accordingly. Reusing an experiment name
+distributed experiments. Providers request new work immediately after a
+successful result submission, with polling delays retained for empty polls
+and errors. Browser providers recreate their execution worker per job;
+interpret small workload latency and warmup effects accordingly.
+Reusing an experiment name
 reuses metric label sets, so compare reruns by time range or distinct names.
 
 ### Computation runtime
@@ -342,6 +511,34 @@ may retain timing in raw samples, but failures before entry, forcibly terminated
 browser workers, and older providers have no value. Missing timing stays null;
 previous results cannot recover it. Browser timer resolution may produce zero
 for very short calls.
+
+### Stacked end-to-end durations
+
+In a custom plot, choose **Stacked average durations** as the plot type.
+Each bar represents a task/runtime/provider-count/client-count combination.
+X and Y selectors are disabled because the breakdown defines its own axes.
+The task filter and LaTeX export remain available.
+
+The stack contains client uploads, scheduling, provider startup, program/input
+downloads, runtime setup, execution, output uploads, client output retrieval
+and validation, and other overhead. Browser startup includes Web Worker
+creation and module loading; native startup is dispatch to a blocking thread.
+Runtime setup covers compilation and instantiation before command execution.
+Client uploads are zero when `include_uploads: false`.
+
+Other overhead is the measured end-to-end duration minus the disjoint measured
+phases. It includes result reporting, polling observation delay, teardown,
+and any uninstrumented work. Submission time is not stacked separately because
+it can overlap broker scheduling or provider work.
+
+Per-run means use only successful jobs with complete, finite, nonnegative
+phase timings whose sum fits within end-to-end latency (allowing 1 microsecond
+of rounding tolerance). `breakdown_samples` records this cohort size. The
+`breakdown_*_mean_seconds` fields and `breakdown_latency_mean_seconds` describe
+that same cohort. Bars average these per-run means with equal weight across
+completed repetitions, so phase totals match the corresponding mean latency.
+Missing legacy timings are excluded rather than filled with zero. Rebuild
+the broker and both providers, then rerun benchmarks to collect these phases.
 
 ### Scheduling, queue, and resource measurements
 
@@ -384,7 +581,12 @@ incorrect results, and broker-reported failures, divided by recorded attempts.
 
 ## Offline report after a run
 
-Generate an interactive report from an existing experiment directory:
+The harness automatically generates `report.html` in the experiment directory
+after each benchmark, including failed or interrupted experiments. It prints
+the report path after saving the measurements. Report generation failures are
+reported separately and do not change the benchmark's outcome.
+
+Generate or refresh a report from an existing experiment directory:
 
 ```bash
 python -m benchmarks.harness.report \
@@ -399,10 +601,42 @@ support. Prometheus, Grafana, the broker, and providers do not need to be
 running. Install updated dependencies with
 `pip install -r benchmarks/requirements.txt` first.
 
+The report heading is a dropdown listing generated reports in sibling
+experiment folders. Selecting an experiment opens its report immediately.
+Generating a report also updates the dropdowns in existing reports that
+support it, so newly generated experiments become available there too.
+Relative links support local files and reports served together over HTTP.
+
+Use **Open experiment folder** to open a report outside that list. Choose
+the experiment folder containing `report.html`; the report opens locally
+without a server. For older experiments without an HTML report, generate
+one with the command above first.
+
 The report shows throughput, median latency, and p95 latency versus worker
 count, with one point per repetition and a colour per task. Only finished
 measurements enter the scaling charts. A table preserves sample/failure counts
 and distinguishes successful window completions from drain completions.
+
+In custom plots, select **Task average** on X to show the arithmetic mean of
+each selected Y metric across completed repetitions. Tasks, runtimes, worker
+counts, and client counts remain separate. Repetitions have equal weight;
+missing metric values are skipped. For example, averaging per-run medians
+does not calculate the median of all underlying jobs.
+
+Each custom plot has an **Export for LaTeX** button. It downloads a PGFPlots
+figure as `benchmark-figure.tex`, preserving visible series, selected metrics,
+and axis ranges. Add `\usepackage{pgfplots}` and
+`\pgfplotsset{compat=1.18}` to your document preamble, then include the file
+with `\input{benchmark-figure.tex}`. Edit its caption and label for your thesis.
+
+Custom tables let you select any recorded summary fields as columns, filter
+tasks and runtimes, and show individual repetitions or task averages. Tables
+use alternating row colors. Choose decimal precision and a caption, then use
+**Export for LaTeX** to download `benchmark-table.tex`. The export includes
+the selected columns and filtered rows, with the caption below the table.
+Add `\usepackage{booktabs}`, `\usepackage[table]{xcolor}`, and
+`\usepackage{graphicx}` to your preamble and include the table with
+`\input{benchmark-table.tex}`. Each added table has independent settings.
 
 Use the run selector for job-latency and cumulative-completion timelines.
 Orange points mark successful drain completions, red points mark failures,

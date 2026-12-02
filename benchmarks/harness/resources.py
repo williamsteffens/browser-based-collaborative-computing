@@ -9,10 +9,11 @@ class ResourceMonitor:
     def __init__(self):
         self.workers = {}
 
-    def add(self, name, roots, unavailable_reason=None):
+    def add(self, name, roots, unavailable_reason=None, role="provider"):
         self.workers[name] = {
             "roots": roots, "previous": {}, "at": None,
             "unavailable_reason": unavailable_reason,
+            "role": role,
         }
         self.sample_worker(name)
 
@@ -22,6 +23,7 @@ class ResourceMonitor:
         row = {
             "worker": name, "cpu_percent": None, "memory_rss_bytes": None,
             "available": False, "error": None,
+            "role": worker["role"], "scope": "process_tree",
         }
         try:
             if worker["unavailable_reason"]:

@@ -105,6 +105,12 @@ def summarize(samples, duration):
         "drain_successes": len(successes) - len(measured),
         "window_seconds": duration,
         "throughput_jobs_per_second": len(measured) / duration,
+        "validated_work_units": sum(
+            sample.get("work_units", 1) for sample in measured
+        ),
+        "work_units_per_second": sum(
+            sample.get("work_units", 1) for sample in measured
+        ) / duration,
         "median_seconds": statistics.median(latencies) if latencies else None,
         "p95_seconds": (
             latencies[math.ceil(len(latencies) * 0.95) - 1]
@@ -124,17 +130,20 @@ def write_summary(path, summary):
 def summarize_system(samples):
     """Summarize sampled queue depth and total provider resource use."""
     series = {"queue_depth": [], "total_worker_cpu_percent": [],
-              "total_worker_memory_rss_bytes": []}
+              "total_worker_memory_rss_bytes": [],
+              "total_worker_container_memory_bytes": []}
     for sample in samples:
         if sample["queue_depth"] is not None:
             series["queue_depth"].append(sample["queue_depth"])
         for field, target in (
             ("cpu_percent", "total_worker_cpu_percent"),
             ("memory_rss_bytes", "total_worker_memory_rss_bytes"),
+            ("container_memory_bytes", "total_worker_container_memory_bytes"),
         ):
-            workers = sample["workers"]
+            workers = [worker for worker in sample["workers"]
+                       if worker.get("role", "provider") == "provider"]
             if workers and all(
-                worker["available"] and worker[field] is not None
+                worker["available"] and worker.get(field) is not None
                 for worker in workers
             ):
                 series[target].append(sum(worker[field] for worker in workers))

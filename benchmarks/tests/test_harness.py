@@ -166,6 +166,8 @@ class BrokerHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("x-scheduling-latency-seconds", "0.025")
+        self.send_header("x-provider-id", "provider-uuid")
+        self.send_header("x-work-id", "attempt-uuid")
         self.end_headers()
         self.wfile.write(body)
 
@@ -262,6 +264,10 @@ class LoadTests(unittest.TestCase):
             sample["computation_seconds"] == 0.001 for sample in samples
         ))
         self.assertGreater(stats["batch_completion_seconds"], 0)
+        self.assertTrue(all(sample["provider_id"] == "provider-uuid"
+                            for sample in samples))
+        self.assertTrue(all(sample["work_id"] == "attempt-uuid"
+                            for sample in samples))
         self.assertEqual(stats["window_seconds"],
                          stats["batch_completion_seconds"])
 

@@ -9,6 +9,13 @@ RUN cargo build --release --locked -p broker
 FROM source AS provider-builder
 RUN cargo build --release --locked -p provider
 
+FROM node:22-bookworm-slim AS provider-web-builder
+WORKDIR /web
+COPY apps/provider/web/package*.json ./
+RUN npm ci
+COPY apps/provider/web/ ./
+RUN npm run build
+
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update \
@@ -50,6 +57,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=broker-builder /build/target/release/broker /usr/local/bin/broker
+COPY --from=provider-web-builder /web/dist /opt/bbcc/provider
+ENV BROKER_PROVIDER_ROOT=/opt/bbcc/provider
 
 USER app
 EXPOSE 42069

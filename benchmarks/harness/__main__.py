@@ -152,6 +152,7 @@ def phase(
                 raise RuntimeError(f"Locust phase failed; see {logs.name}")
         finally:
             Stack.stop_process(process)
+            stack.save_attempts(name, read_samples(samples_path))
     return read_samples(samples_path)
 
 
@@ -185,7 +186,9 @@ def metadata(config):
         "artifact_sha256": artifacts,
         "python": sys.version, "platform": platform.platform(),
         "dependencies": {
-            name: version(name) for name in dependencies
+            name: version(name) for name in dependencies | (
+                {"docker"} if config.execution.backend == "docker" else set()
+            )
         },
         "started_at": time.time(), "status": "running",
     }
@@ -203,7 +206,15 @@ def execute(config):
     
     print(f"Results: {directory}", flush=True)
     metrics = None
+    docker_client = None
     try:
+        if config.execution.backend == "docker":
+            from .docker_backend import prepare_docker
+
+            docker_client, manifest["docker"] = prepare_docker(
+                config, directory,
+            )
+            manifest_path.write_text(json.dumps(manifest, indent=4))
         metrics = Metrics(config.monitoring)
         matrix = itertools.product(
             config.tasks,
@@ -225,9 +236,22 @@ def execute(config):
             print(f"Running {name}", flush=True)
             metrics.begin(labels)
             try:
-                with Stack(
-                    config, workers, run_directory, browser=browser,
-                ) as stack:
+                if docker_client is not None:
+                    from .docker_backend import DockerStack
+
+                    stack_context = DockerStack(
+                        config, workers, run_directory, browser,
+                        docker_client, manifest["docker"],
+                    )
+                    manifest.setdefault("docker_runs", {})[name] = (
+                        f"{name}/containers.json"
+                    )
+                else:
+                    stack_context = Stack(
+                        config, workers, run_directory, browser=browser,
+                    )
+                with stack_context as stack:
+                    metrics.provider_names = stack.provider_map
                     if stack.browsers:
                         manifest.setdefault("browser_versions", {})[name] = [
                             driver.capabilities.get("browserVersion")
@@ -313,6 +337,8 @@ def execute(config):
         manifest.update(status="failed", error=str(error))
         raise
     finally:
+        if docker_client is not None:
+            docker_client.close()
         manifest["finished_at"] = time.time()
         manifest_path.write_text(json.dumps(manifest, indent=4))
         try:

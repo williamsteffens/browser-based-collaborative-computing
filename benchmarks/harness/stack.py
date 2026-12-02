@@ -1,5 +1,7 @@
 """Own only processes and browser sessions started for this run."""
 
+import json
+import os
 import socket
 import subprocess
 import sys
@@ -25,6 +27,7 @@ class Stack:
         self.browsers = []
         self.traces = []
         self.resource_monitor = ResourceMonitor()
+        self.provider_map = {}
 
     def process(self, command, name):
         log = self.resources.enter_context(
@@ -33,6 +36,7 @@ class Stack:
         process = subprocess.Popen(
             command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True,
+            env={**os.environ, "HOSTNAME": name},
         )
         self.processes.append(process)
         self.resources.callback(self.stop_process, process)
@@ -77,11 +81,14 @@ class Stack:
                         socket.SOL_SOCKET, socket.SO_REUSEADDR, 1,
                     )
                     listener.bind((url.hostname, url.port))
-                self.process([
+                broker = self.process([
                     str(ROOT / config.broker.binary), "start",
                     "--host", config.broker.bind_host, "--port", str(url.port),
                     "--transport", config.providers.transport,
                 ], "broker")
+                self.resource_monitor.add(
+                    "broker", [psutil.Process(broker.pid)], role="broker",
+                )
             self.wait(lambda: request(base, "/health") == b"ok")
             if get_json(base, "/providers/status"):
                 raise RuntimeError(
@@ -103,6 +110,7 @@ class Stack:
                 provider for provider in get_json(base, "/providers/status")
                 if provider["status"] == "Online"
             ]) == self.workers)
+            self.save_providers()
             return self
         except BaseException:
             self.resources.close()
@@ -149,7 +157,7 @@ class Stack:
                     raise RuntimeError("cannot identify browser processes")
                 self.resource_monitor.add(name, roots)
             query = urlencode({
-                "autostart": "1", "name": f"benchmark-{index + 1}",
+                "autostart": "1", "name": name,
             })
             base = settings.broker_url or self.config.broker.url
             browser.set_page_load_timeout(45)
@@ -159,6 +167,39 @@ class Stack:
                     "return document.querySelector('#status')?.textContent"
                 ) == "Waiting for work"
             ))
+
+    def save_providers(self):
+        self.provider_map = {
+            provider["worker_id"]: provider["hostname"]
+            for provider in get_json(
+                self.config.broker.url, "/providers/status",
+            )
+        }
+        (self.directory / "providers.json").write_text(json.dumps(
+            self.provider_map, indent=4,
+        ))
+
+    def save_attempts(self, name, samples):
+        # Read attribution after load generation, outside the latency budget.
+        path = self.directory / f"{name}-attempts.jsonl"
+        with path.open("w") as output:
+            for sample in samples:
+                if sample.get("job_id") is None:
+                    continue
+                try:
+                    attempts = get_json(
+                        self.config.broker.url,
+                        f"/jobs/{sample['job_id']}/attempts",
+                    )
+                    for attempt in attempts:
+                        attempt["provider"] = self.provider_map.get(
+                            attempt["worker_id"], attempt["worker_id"],
+                        )
+                        output.write(json.dumps(attempt) + "\n")
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    (self.directory / f"{name}-attempts.error.log").write_text(
+                        str(error),
+                    )
 
     def start_traces(self):
         if not self.config.providers.chrome_trace or self.browser != "chrome":
