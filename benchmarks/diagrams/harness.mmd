@@ -1,0 +1,72 @@
+---
+config:
+    theme: neo
+    themeVariables:
+        fontFamily: Arial, sans-serif
+        fontSize: 12px
+    flowchart:
+        wrappingWidth: 240
+        nodeSpacing: 30
+        rankSpacing: 45
+---
+flowchart TB
+    config["Configuration<br/>Workloads, backend and provider budgets"]
+
+    runner["Host Python harness<br/>Runs configurations and repetitions"]
+    stack["Lifecycle management<br/>Start, readiness checks, logs and cleanup"]
+    clients["Host Locust clients<br/>Warmup, submissions and validation"]
+    images["Image preparation<br/>Build broker/native; resolve browser image"]
+    monitor["Measurement collection<br/>Attempts, phases, queue and resources"]
+    profiler["Optional Chrome profiler<br/>Local Chrome; measured phase only"]
+
+    subgraph framework["Framework under evaluation - one backend per run"]
+        subgraph local["Local backend"]
+            local_broker["Broker process<br/>Queue, scheduling and stored data"]
+            local_providers["Providers<br/>Native or Selenium browsers"]
+            local_broker <-->|Work and results| local_providers
+        end
+
+        subgraph docker["Docker backend - isolated network per run"]
+            docker_broker["Broker container<br/>In-memory storage; own limits"]
+            dp["One provider per container<br/>Native or one browser session"]
+            docker_broker <-->|Work and results| dp
+        end
+    end
+
+    artifacts["Artifacts<br/>Samples, attempts, metrics, logs and trace JSON"]
+    report["HTML report<br/>Provider charts, trace links, tables and LaTeX"]
+    dashboard["Optional live monitoring<br/>Prometheus and Grafana"]
+
+    config --> runner
+    runner --> stack
+    runner -->|Warmup then measurement| clients
+    stack -.->|Local processes and sessions| local
+    stack -->|Docker selected| images
+    images -.->|Before warmup; individual CPU/memory/affinity budgets| docker
+    clients <-->|Submit jobs and retrieve results| local_broker
+    clients <-->|Submit jobs and retrieve results| docker_broker
+    clients -->|Validated job samples| monitor
+    local -.->|Broker state; process CPU and RSS| monitor
+    docker -.->|Broker state; container CPU, memory, throttling and OOM| monitor
+    runner -.->|Start after warmup; stop before teardown| profiler
+    local_providers -.->|DevTools: JS CPU, WASM and Web Worker events| profiler
+    profiler -->|Per-provider trace JSON| artifacts
+    runner -->|Configuration and run metadata| artifacts
+    monitor --> artifacts
+    stack -->|Logs, image IDs and applied limits| artifacts
+    artifacts --> report
+    monitor -.->|Expose metrics for scraping| dashboard
+
+    classDef input fill:#f1f5f9,stroke:#94a3b8,color:#243343
+    classDef control fill:#eef5fb,stroke:#6b98bb,color:#243343
+    classDef system fill:#f0f7f3,stroke:#80a38d,color:#243343
+    classDef output fill:#faf5eb,stroke:#b6a17b,color:#243343
+    classDef profiling fill:#f5f0fa,stroke:#a08bb5,color:#243343
+    class config input
+    class runner,stack,clients,images,monitor control
+    class local_broker,local_providers,docker_broker,dp system
+    class profiler profiling
+    class artifacts,report,dashboard output
+    style framework fill:#f8fafc,stroke:#cbd5e1,color:#243343
+    style local fill:#f0f7f3,stroke:#b2c8ba,color:#243343
+    style docker fill:#eef5fb,stroke:#b1c8dd,color:#243343
