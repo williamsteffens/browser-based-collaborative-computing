@@ -1,0 +1,59 @@
+name: mandelbrot-browser-scaling-benchmark
+
+experiment:
+  repetitions: 1
+  warmup_seconds: 30
+  workers: [1, 2, 4, 8]
+  concurrent_clients: [16]
+  load_model: closed_loop
+  continue_on_job_failure: true
+  jobs_per_run: 128
+  job_timeout_seconds: 60
+  status_poll_interval_ms: 250
+
+broker:
+  url: http://127.0.0.1:42069
+  managed: true
+
+providers:
+  kind: [browser, native]
+  transport: http-polling
+  browsers: [chrome]
+  headless: true
+
+tasks:
+  # Fixed image dimensions keep output size constant as work increases.
+  # WIDTH HEIGHT ITERATIONS are supplied through stdin, not args.
+  - name: mandelbrot-800-100iterations
+    module: &mandelbrot "example-jobs/mandelbrot/rust/target/\
+      wasm32-wasip2/release/mandelbrot.wasm"
+    stdin: example-jobs/mandelbrot/rust/build/input-100.txt
+    expected_stdout: example-jobs/mandelbrot/rust/build/expected-100.pgm
+
+  - name: mandelbrot-800-500iterations
+    module: *mandelbrot
+    stdin: example-jobs/mandelbrot/rust/build/input-500.txt
+    expected_stdout: example-jobs/mandelbrot/rust/build/expected-500.pgm
+
+  - name: mandelbrot-800-1000iterations
+    module: *mandelbrot
+    stdin: example-jobs/mandelbrot/rust/build/input-1000.txt
+    expected_stdout: example-jobs/mandelbrot/rust/build/expected-1000.pgm
+
+  - name: mandelbrot-800-5000iterations
+    module: *mandelbrot
+    stdin: example-jobs/mandelbrot/rust/build/input-5000.txt
+    expected_stdout: example-jobs/mandelbrot/rust/build/expected-5000.pgm
+
+measurement:
+  include_uploads: false
+  include_output_download: true
+
+monitoring:
+  host: 0.0.0.0
+  port: 9464
+  interval_seconds: 2
+  final_scrape_seconds: 6
+
+output:
+  directory: benchmark-results

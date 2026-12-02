@@ -1,0 +1,62 @@
+name: docker-provider-resources
+
+execution:
+    backend: docker
+    docker:
+        build: true
+
+experiment:
+    repetitions: 3
+    warmup_seconds: 10
+    # Each run uses the first N named providers, in the order below.
+    workers: [2, 4]
+    concurrent_clients: [16]
+    duration_seconds: 60
+    job_timeout_seconds: 60
+    continue_on_job_failure: true
+
+broker:
+    resources:
+        cpus: 1.0
+        memory: 1g
+
+providers:
+    # Defaults apply independently to every provider container.
+    resources:
+        cpus: 1.0
+        memory: 2g
+    instances:
+        - name: native-small
+          kind: native
+          resources:
+              cpus: 0.5
+              memory: 1g
+        - name: chrome-small
+          kind: browser
+          browser: chrome
+          resources:
+              cpus: 0.5
+        - name: native-large
+          kind: native
+          resources:
+              cpus: 2.0
+        - name: chrome-large
+          kind: browser
+          browser: chrome
+          resources:
+              cpus: 2.0
+              memory: 4g
+              # Optional logical CPU affinity, chosen for your host:
+              # cpuset_cpus: "2-3"
+
+tasks:
+    - name: primes-1m
+      module: example-jobs/primes/c++/primes.wasm
+      args: ["1000000"]
+      expected_stdout: example-jobs/primes/c++/expected/1000000.txt
+
+monitoring:
+    interval_seconds: 1
+
+output:
+    directory: benchmark-results

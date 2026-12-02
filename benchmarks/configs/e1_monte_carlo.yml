@@ -1,0 +1,67 @@
+name: e1-monte-carlo-benchmark
+
+experiment:
+    repetitions: 5
+    warmup_seconds: 30
+    workers: [1]
+    concurrent_clients: [1]
+    load_model: closed_loop
+    continue_on_job_failure: true
+    jobs_per_run: 32
+    job_timeout_seconds: 60
+    status_poll_interval_ms: 250
+
+broker:
+    url: http://127.0.0.1:42069
+    managed: true
+
+providers:
+    kind: [browser]
+    transport: http-polling
+    browsers: [chrome]
+    headless: true
+
+tasks:
+    # Increase processing while keeping the seed and output size fixed.
+    # SAMPLES SEED are supplied through stdin, not args.
+    - name: monte-carlo-100000samples
+      work_units: 100000
+      work_unit: samples
+      module: &monte_carlo "example-jobs/monte-carlo/rust/target/\
+          wasm32-wasip2/release/monte-carlo.wasm"
+      stdin: example-jobs/monte-carlo/rust/build/input-100000.txt
+      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000.txt
+
+    - name: monte-carlo-1000000samples
+      work_units: 1000000
+      work_unit: samples
+      module: *monte_carlo
+      stdin: example-jobs/monte-carlo/rust/build/input-1000000.txt
+      expected_stdout: example-jobs/monte-carlo/rust/build/expected-1000000.txt
+
+    - name: monte-carlo-10000000samples
+      work_units: 10000000
+      work_unit: samples
+      module: *monte_carlo
+      stdin: example-jobs/monte-carlo/rust/build/input-10000000.txt
+      expected_stdout: example-jobs/monte-carlo/rust/build/expected-10000000.txt
+
+    - name: monte-carlo-100000000samples
+      work_units: 100000000
+      work_unit: samples
+      module: *monte_carlo
+      stdin: example-jobs/monte-carlo/rust/build/input-100000000.txt
+      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000000.txt
+
+measurement:
+    include_uploads: false
+    include_output_download: true
+
+monitoring:
+    host: 0.0.0.0
+    port: 9464
+    interval_seconds: 2
+    final_scrape_seconds: 6
+
+output:
+    directory: benchmark-results

@@ -1,0 +1,51 @@
+name: docker-monte-carlo-smoke
+
+execution:
+    backend: docker
+
+experiment:
+    repetitions: 1
+    warmup_seconds: 2
+    workers: [2]
+    concurrent_clients: [2]
+    jobs_per_run: 8
+    job_timeout_seconds: 60
+    status_poll_interval_ms: 100
+
+broker:
+    url: http://127.0.0.1:42079
+    resources:
+        cpus: 0.5
+        memory: 512m
+
+providers:
+    instances:
+        - name: native-small
+          kind: native
+          resources:
+              cpus: 0.5
+              memory: 512m
+        - name: chrome-large
+          kind: browser
+          browser: chrome
+          resources:
+              cpus: 1.0
+              memory: 2g
+
+tasks:
+    - name: monte-carlo-100000samples
+      work_units: 100000
+      work_unit: samples
+      module: "example-jobs/monte-carlo/rust/target/wasm32-wasip2/\
+          release/monte-carlo.wasm"
+      stdin: example-jobs/monte-carlo/rust/build/input-100000.txt
+      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000.txt
+
+monitoring:
+    host: 127.0.0.1
+    port: 9474
+    interval_seconds: 0.5
+    final_scrape_seconds: 0
+
+output:
+    directory: benchmark-results
