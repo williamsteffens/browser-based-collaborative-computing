@@ -314,6 +314,7 @@ mod tests {
                 worker_id,
                 hostname: "test".into(),
                 capabilities: Capabilities::default(),
+                resources: None,
             },
         )
         .await;

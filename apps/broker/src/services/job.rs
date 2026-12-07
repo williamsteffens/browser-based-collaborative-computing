@@ -93,7 +93,7 @@ pub async fn submit(
             worker_id: provider.worker_id,
             duration: synthetic_execution_time(
                 estimated_work,
-                provider.processing_power,
+                provider.resources.as_ref(),
             ),
         })
         .collect();
@@ -195,7 +195,7 @@ pub async fn submit_workflow(
                 worker_id: provider.worker_id,
                 duration: synthetic_execution_time(
                     synthetic_work_size(task.work.parameters.as_ref()),
-                    provider.processing_power,
+                    provider.resources.as_ref(),
                 ),
             })
             .collect();
@@ -273,8 +273,15 @@ pub async fn submit_workflow(
     })
 }
 
-fn synthetic_execution_time(estimated_work: u64, processing_power: u64) -> u64 {
-    estimated_work.div_ceil(processing_power.max(1))
+fn synthetic_execution_time(
+    estimated_work: u64,
+    resources: Option<&protocol::Resources>,
+) -> u64 {
+    let cpu_cores = resources
+        .map(|resources| u64::from(resources.cpu_cores))
+        .unwrap_or(1)
+        .max(1);
+    estimated_work.div_ceil(cpu_cores)
 }
 
 fn synthetic_work_size(parameters: Option<&serde_json::Value>) -> u64 {
@@ -317,6 +324,15 @@ mod tests {
         WorkerRegistration, WorkflowDependency, WorkflowRequest, WorkflowTask,
     };
 
+    fn test_resources(cpu_cores: u32) -> protocol::Resources {
+        protocol::Resources {
+            platform: "test".into(),
+            cpu_cores,
+            memory_bytes: None,
+            gpu: None,
+        }
+    }
+
     fn task(id: &str) -> WorkflowTask {
         WorkflowTask {
             id: id.into(),
@@ -343,6 +359,7 @@ mod tests {
                 worker_id,
                 hostname: "test-worker".into(),
                 capabilities: Capabilities::default(),
+                resources: None,
             },
         )
         .await;
@@ -392,6 +409,7 @@ mod tests {
                 worker_id,
                 hostname: "test-worker".into(),
                 capabilities: Capabilities::default(),
+                resources: None,
             },
         )
         .await;
@@ -492,6 +510,7 @@ mod tests {
                 worker_id: slower_id,
                 hostname: "slower".into(),
                 capabilities: Capabilities::default(),
+                resources: Some(test_resources(1)),
             },
         )
         .await;
@@ -501,6 +520,7 @@ mod tests {
                 worker_id: faster_id,
                 hostname: "faster".into(),
                 capabilities: Capabilities::default(),
+                resources: Some(test_resources(8)),
             },
         )
         .await;
@@ -515,7 +535,10 @@ mod tests {
         .await
         .unwrap();
 
-        assert!(faster.processing_power > slower.processing_power);
+        assert!(
+            faster.resources.as_ref().unwrap().cpu_cores
+                > slower.resources.as_ref().unwrap().cpu_cores
+        );
         if scheduler::STRATEGY == "heft" {
             assert_eq!(workflow.schedule[0].worker_id, faster_id);
         } else {
@@ -541,6 +564,9 @@ mod tests {
                     worker_id,
                     hostname: hostname.into(),
                     capabilities: Capabilities::default(),
+                    resources: Some(test_resources(
+                        if worker_id == slower_id { 1 } else { 8 },
+                    )),
                 },
             )
             .await;
@@ -600,6 +626,9 @@ mod tests {
                     worker_id,
                     hostname: hostname.into(),
                     capabilities: Capabilities::default(),
+                    resources: Some(test_resources(
+                        if worker_id == slower_id { 1 } else { 8 },
+                    )),
                 },
             )
             .await;

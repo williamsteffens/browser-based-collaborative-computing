@@ -19,28 +19,20 @@ pub async fn register(
     request: WorkerRegistration,
 ) -> WorkerInfo {
     let mut inner = state.inner.write().await;
-    let processing_power = inner
-        .providers
-        .get(&request.worker_id)
-        .map(|provider| provider.processing_power)
-        .unwrap_or_else(|| synthetic_processing_power(request.worker_id));
     let provider = WorkerInfo {
         worker_id: request.worker_id,
         hostname: request.hostname,
         capabilities: request.capabilities,
-        processing_power,
         status: WorkerStatus::Online,
         last_heartbeat: now(),
+        resources: request.resources,
     };
     inner.providers.insert(provider.worker_id, provider.clone());
     tracing::info!(worker_id = %provider.worker_id, hostname = %provider.hostname,
         supports_wasm = provider.capabilities.supports_wasm,
-        processing_power = provider.processing_power, "provider registered");
+        cpu_cores = provider.resources.as_ref().map(|resources| resources.cpu_cores),
+        "provider registered");
     provider
-}
-
-fn synthetic_processing_power(worker_id: uuid::Uuid) -> u64 {
-    worker_id.as_u128() as u64 % 100 + 1
 }
 
 pub async fn heartbeat(
@@ -78,14 +70,22 @@ pub(super) fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::Resources;
 
     #[tokio::test]
-    async fn assigns_stable_synthetic_processing_power_to_provider() {
+    async fn stores_registered_worker_resources() {
         let state = AppState::default();
+        let resources = Resources {
+            platform: "linux".into(),
+            cpu_cores: 8,
+            memory_bytes: Some(16_000_000_000),
+            gpu: None,
+        };
         let registration = WorkerRegistration {
             worker_id: uuid::Uuid::new_v4(),
             hostname: "test-provider".into(),
             capabilities: Default::default(),
+            resources: Some(resources.clone()),
         };
 
         let first = register(&state, registration).await;
@@ -95,11 +95,12 @@ mod tests {
                 worker_id: first.worker_id,
                 hostname: "test-provider".into(),
                 capabilities: Default::default(),
+                resources: Some(resources.clone()),
             },
         )
         .await;
 
-        assert!((1..=100).contains(&first.processing_power));
-        assert_eq!(first.processing_power, reconnected.processing_power);
+        assert_eq!(first.resources, Some(resources.clone()));
+        assert_eq!(reconnected.resources, Some(resources));
     }
 }
