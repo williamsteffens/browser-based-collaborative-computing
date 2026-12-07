@@ -18,6 +18,7 @@ pub async fn register(
     state: &AppState,
     request: WorkerRegistration,
 ) -> WorkerInfo {
+    let mut inner = state.inner.write().await;
     let provider = WorkerInfo {
         worker_id: request.worker_id,
         hostname: request.hostname,
@@ -26,14 +27,11 @@ pub async fn register(
         last_heartbeat: now(),
         resources: request.resources,
     };
-    state
-        .inner
-        .write()
-        .await
-        .providers
-        .insert(provider.worker_id, provider.clone());
+    inner.providers.insert(provider.worker_id, provider.clone());
     tracing::info!(worker_id = %provider.worker_id, hostname = %provider.hostname,
-        supports_wasm = provider.capabilities.supports_wasm, "provider registered");
+        supports_wasm = provider.capabilities.supports_wasm,
+        cpu_cores = provider.resources.as_ref().map(|resources| resources.cpu_cores),
+        "provider registered");
     provider
 }
 
@@ -60,6 +58,7 @@ pub async fn disconnect(state: &AppState, worker_id: uuid::Uuid) {
         provider.status = WorkerStatus::Offline;
         tracing::info!(%worker_id, "provider disconnected");
     }
+    inner.scheduler.release_worker(worker_id);
 }
 
 pub(super) fn now() -> u64 {
@@ -67,4 +66,42 @@ pub(super) fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::Resources;
+
+    #[tokio::test]
+    async fn stores_registered_worker_resources() {
+        let state = AppState::default();
+        let resources = Resources {
+            platform: "linux".into(),
+            cpu_cores: 8,
+            memory_bytes: Some(16_000_000_000),
+            gpu: None,
+        };
+        let registration = WorkerRegistration {
+            worker_id: uuid::Uuid::new_v4(),
+            hostname: "test-provider".into(),
+            capabilities: Default::default(),
+            resources: Some(resources.clone()),
+        };
+
+        let first = register(&state, registration).await;
+        let reconnected = register(
+            &state,
+            WorkerRegistration {
+                worker_id: first.worker_id,
+                hostname: "test-provider".into(),
+                capabilities: Default::default(),
+                resources: Some(resources.clone()),
+            },
+        )
+        .await;
+
+        assert_eq!(first.resources, Some(resources.clone()));
+        assert_eq!(reconnected.resources, Some(resources));
+    }
 }

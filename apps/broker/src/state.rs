@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 /// Shared state. Controllers access it through service operations.
@@ -14,14 +14,30 @@ use uuid::Uuid;
 pub struct AppState {
     pub(crate) inner: Arc<RwLock<BrokerState>>,
     pub(crate) storage: Storage,
+    pub(crate) workflow_submissions: Arc<Mutex<()>>,
 }
 
 impl AppState {
-    pub async fn with_database(database: Database) -> anyhow::Result<Self> {
+    pub fn new(scheduler: Scheduler) -> Self {
+        Self {
+            inner: Arc::new(RwLock::new(BrokerState {
+                scheduler,
+                ..BrokerState::default()
+            })),
+            storage: Storage::InMemory,
+            workflow_submissions: Arc::new(Mutex::new(())),
+        }
+    }
+
+    pub async fn with_database(
+        database: Database,
+        scheduler: Scheduler,
+    ) -> anyhow::Result<Self> {
         let loaded = database.load_state().await?;
         let mut broker = BrokerState {
             modules: loaded.modules,
             jobs: loaded.jobs,
+            scheduler,
             ..BrokerState::default()
         };
         for work in loaded.queued_work {
@@ -34,6 +50,7 @@ impl AppState {
         Ok(Self {
             inner: Arc::new(RwLock::new(broker)),
             storage: Storage::Postgres(database),
+            workflow_submissions: Arc::new(Mutex::new(())),
         })
     }
 
@@ -144,6 +161,16 @@ impl Storage {
         match self {
             Self::InMemory => Ok(()),
             Self::Postgres(database) => database.create_job(job, work).await,
+        }
+    }
+
+    pub(crate) async fn create_jobs(
+        &self,
+        jobs: &[(&protocol::Job, &WorkUnit)],
+    ) -> anyhow::Result<()> {
+        match self {
+            Self::InMemory => Ok(()),
+            Self::Postgres(database) => database.create_jobs(jobs).await,
         }
     }
 

@@ -8,6 +8,7 @@ pub mod job;
 pub mod wasm;
 pub mod work;
 pub mod worker;
+pub mod workflow;
 pub mod workload;
 
 pub use backend::Backend;
@@ -17,5 +18,9 @@ pub use wasm::{RpcCall, WasmModule};
 pub use work::{WorkResult, WorkUnit};
 pub use worker::{
     Capabilities, Resources, WorkerInfo, WorkerRegistration, WorkerStatus,
+};
+pub use workflow::{
+    ResultMapping, ScheduleEntry, WorkerExecutionEstimate, Workflow,
+    WorkflowDependency, WorkflowRequest, WorkflowTask,
 };
 pub use workload::Workload;

@@ -5,7 +5,5 @@ edition = "2024"
 
 [dependencies]
 protocol.workspace = true
-uuid.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+uuid.workspace = true
