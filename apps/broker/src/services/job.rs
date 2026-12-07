@@ -325,20 +325,6 @@ mod tests {
 
     #[tokio::test]
     async fn accepts_a_workflow_and_returns_scheduler_assignments() {
-<<<<<<< HEAD
-        let state = AppState::default();
-        let worker_id = Uuid::new_v4();
-        providers::register(
-            &state,
-            WorkerRegistration {
-                worker_id,
-                hostname: "test-worker".into(),
-                capabilities: Capabilities::default(),
-                resources: None,
-            },
-        )
-        .await;
-=======
         for state in [
             AppState::default(),
             AppState::new(scheduler::Scheduler::Fifo(Default::default())),
@@ -350,10 +336,10 @@ mod tests {
                     worker_id,
                     hostname: "test-worker".into(),
                     capabilities: Capabilities::default(),
+                    resources: None,
                 },
             )
             .await;
->>>>>>> f30cb29286b24571019dd87854f19236b30924fe
 
             let workflow = submit_workflow(
                 &state,
@@ -393,180 +379,18 @@ mod tests {
 
     #[tokio::test]
     async fn passes_parent_result_into_dependent_job_parameters() {
-<<<<<<< HEAD
-        let state = AppState::default();
-        let worker_id = Uuid::new_v4();
-        providers::register(
-            &state,
-            WorkerRegistration {
-                worker_id,
-                hostname: "test-worker".into(),
-                capabilities: Capabilities::default(),
-                resources: None,
-            },
-        )
-        .await;
-
-        let mut child = task("finish");
-        child.job.workload = Some(protocol::Workload::VectorScale);
-        child.job.parameters = Some(serde_json::json!({
-            "values": [0.0],
-            "scalar": 2.0
-        }));
-        submit_workflow(
-            &state,
-            WorkflowRequest {
-                tasks: vec![child, task("prepare")],
-                dependencies: vec![WorkflowDependency {
-                    from: "prepare".into(),
-                    to: "finish".into(),
-                    communication_cost: 1,
-                    result_mapping: Some(ResultMapping {
-                        source: "/values".into(),
-                        target: "/values".into(),
-                    }),
-                }],
-            },
-        )
-        .await
-        .unwrap();
-
-        let first = super::super::work::claim(&state, worker_id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(matches!(
-            first.workload,
-            Some(protocol::Workload::VectorAdd)
-        ));
-        super::super::work::complete(
-            &state,
-            WorkResult {
-                worker_id,
-                work_id: first.id,
-                output: JobResult {
-                    job_id: first.job_id,
-                    success: true,
-                    result: serde_json::json!({"values": [3.0]}),
-                    output_blob: None,
-                },
-            },
-        )
-        .await
-        .unwrap();
-
-        let second = super::super::work::claim(&state, worker_id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(matches!(
-            second.workload,
-            Some(protocol::Workload::VectorScale)
-        ));
-        assert_eq!(
-            second.parameters,
-            Some(serde_json::json!({"values": [3.0], "scalar": 2.0}))
-        );
-        super::super::work::complete(
-            &state,
-            WorkResult {
-                worker_id,
-                work_id: second.id,
-                output: JobResult {
-                    job_id: second.job_id,
-                    success: false,
-                    result: serde_json::json!({"error": "retry"}),
-                    output_blob: None,
-                },
-            },
-        )
-        .await
-        .unwrap();
-        let retried = super::super::work::claim(&state, worker_id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            retried.parameters,
-            Some(serde_json::json!({"values": [3.0], "scalar": 2.0}))
-        );
-    }
-
-    #[tokio::test]
-    async fn selected_scheduler_returns_a_compatible_worker() {
-        let state = AppState::default();
-        let slower_id = Uuid::from_u128(1);
-        let faster_id = Uuid::from_u128(99);
-        let slower = providers::register(
-            &state,
-            WorkerRegistration {
-                worker_id: slower_id,
-                hostname: "slower".into(),
-                capabilities: Capabilities::default(),
-                resources: Some(test_resources(1)),
-            },
-        )
-        .await;
-        let faster = providers::register(
-            &state,
-            WorkerRegistration {
-                worker_id: faster_id,
-                hostname: "faster".into(),
-                capabilities: Capabilities::default(),
-                resources: Some(test_resources(8)),
-            },
-        )
-        .await;
-
-        let workflow = submit_workflow(
-            &state,
-            WorkflowRequest {
-                tasks: vec![task("work")],
-                dependencies: vec![],
-            },
-        )
-        .await
-        .unwrap();
-
-        assert!(
-            faster.resources.as_ref().unwrap().cpu_cores
-                > slower.resources.as_ref().unwrap().cpu_cores
-        );
-        if scheduler::STRATEGY == "heft" {
-            assert_eq!(workflow.schedule[0].worker_id, faster_id);
-        } else {
-            assert!(
-                [slower_id, faster_id]
-                    .contains(&workflow.schedule[0].worker_id)
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn ordinary_job_uses_the_selected_scheduler_strategy() {
-        let state = AppState::default();
-        let slower_id = Uuid::from_u128(1);
-        let faster_id = Uuid::from_u128(99);
-
-        for (worker_id, hostname) in
-            [(slower_id, "slower"), (faster_id, "faster")]
-        {
-=======
         for state in [
             AppState::default(),
             AppState::new(scheduler::Scheduler::Fifo(Default::default())),
         ] {
             let worker_id = Uuid::new_v4();
->>>>>>> f30cb29286b24571019dd87854f19236b30924fe
             providers::register(
                 &state,
                 WorkerRegistration {
                     worker_id,
                     hostname: "test-worker".into(),
                     capabilities: Capabilities::default(),
-                    resources: Some(test_resources(
-                        if worker_id == slower_id { 1 } else { 8 },
-                    )),
+                    resources: None,
                 },
             )
             .await;
@@ -579,15 +403,6 @@ mod tests {
             }));
             submit_workflow(
                 &state,
-<<<<<<< HEAD
-                WorkerRegistration {
-                    worker_id,
-                    hostname: hostname.into(),
-                    capabilities: Capabilities::default(),
-                    resources: Some(test_resources(
-                        if worker_id == slower_id { 1 } else { 8 },
-                    )),
-=======
                 WorkflowRequest {
                     tasks: vec![child, task("prepare")],
                     dependencies: vec![WorkflowDependency {
@@ -599,7 +414,6 @@ mod tests {
                             target: "/values".into(),
                         }),
                     }],
->>>>>>> f30cb29286b24571019dd87854f19236b30924fe
                 },
             )
             .await
@@ -683,6 +497,7 @@ mod tests {
                     worker_id: slower_id,
                     hostname: "slower".into(),
                     capabilities: Capabilities::default(),
+                    resources: Some(test_resources(1)),
                 },
             )
             .await;
@@ -692,6 +507,7 @@ mod tests {
                     worker_id: faster_id,
                     hostname: "faster".into(),
                     capabilities: Capabilities::default(),
+                    resources: Some(test_resources(8)),
                 },
             )
             .await;
@@ -706,7 +522,10 @@ mod tests {
             .await
             .unwrap();
 
-            assert!(faster.processing_power > slower.processing_power);
+            assert!(
+                faster.resources.as_ref().unwrap().cpu_cores
+                    > slower.resources.as_ref().unwrap().cpu_cores
+            );
             if is_heft {
                 assert_eq!(workflow.schedule[0].worker_id, faster_id);
             } else {
@@ -738,6 +557,9 @@ mod tests {
                         worker_id,
                         hostname: hostname.into(),
                         capabilities: Capabilities::default(),
+                        resources: Some(test_resources(
+                            if worker_id == slower_id { 1 } else { 8 },
+                        )),
                     },
                 )
                 .await;
@@ -799,6 +621,9 @@ mod tests {
                         worker_id,
                         hostname: hostname.into(),
                         capabilities: Capabilities::default(),
+                        resources: Some(test_resources(
+                            if worker_id == slower_id { 1 } else { 8 },
+                        )),
                     },
                 )
                 .await;

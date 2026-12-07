@@ -16,14 +16,11 @@ pub use blob::Blob;
 pub use job::{Job, JobRequest, JobResult, JobStatus};
 pub use wasm::{RpcCall, WasmModule};
 pub use work::{WorkResult, WorkUnit};
-<<<<<<< HEAD
 pub use worker::{
     Capabilities, Resources, WorkerInfo, WorkerRegistration, WorkerStatus,
-=======
-pub use worker::{Capabilities, WorkerInfo, WorkerRegistration, WorkerStatus};
+};
 pub use workflow::{
     ResultMapping, ScheduleEntry, WorkerExecutionEstimate, Workflow,
     WorkflowDependency, WorkflowRequest, WorkflowTask,
->>>>>>> f30cb29286b24571019dd87854f19236b30924fe
 };
 pub use workload::Workload;
