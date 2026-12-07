@@ -63,11 +63,22 @@ pub async fn complete(
             .scheduler
             .assignment(result.work_id, result.worker_id, job_id)
             .ok_or(ServiceError::Conflict)?;
-        if !inner.pending_work.insert(work.id) {
-            return Err(ServiceError::Conflict);
+        if result.output.success {
+            inner
+                .scheduler
+                .validate_completion(
+                    result.work_id,
+                    result.worker_id,
+                    job_id,
+                    &result.output.result,
+                )
+                .map_err(ServiceError::InvalidRequest)?;
         }
         let exhausts_attempts =
             !result.output.success && inner.scheduler.will_exhaust(&work);
+        if !inner.pending_work.insert(work.id) {
+            return Err(ServiceError::Conflict);
+        }
         let (status, task_status) = if result.output.success {
             (JobStatus::Completed(result.output.clone()), "completed")
         } else if exhausts_attempts {
@@ -223,13 +234,18 @@ pub async fn reap_expired(state: &AppState) -> Result<(), ServiceError> {
         }
 
         let now = providers::now();
+        let mut timed_out_workers = Vec::new();
         for provider in inner.providers.values_mut() {
             if now.saturating_sub(provider.last_heartbeat) > 20
                 && !matches!(provider.status, WorkerStatus::Offline)
             {
                 tracing::warn!(worker_id = %provider.worker_id, "provider timed out");
                 provider.status = WorkerStatus::Offline;
+                timed_out_workers.push(provider.worker_id);
             }
+        }
+        for worker_id in timed_out_workers {
+            inner.scheduler.release_worker(worker_id);
         }
         reaped
     };
@@ -302,8 +318,11 @@ async fn clear_reaping_jobs(state: &AppState, job_ids: &[Uuid]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::providers;
-    use protocol::{Capabilities, JobResult, WorkerRegistration};
+    use crate::services::{job, providers};
+    use protocol::{
+        Capabilities, JobRequest, JobResult, WorkerRegistration,
+        WorkflowRequest, WorkflowTask, Workload,
+    };
     use std::time::Duration;
 
     async fn registered_worker(state: &AppState) -> Uuid {
@@ -409,5 +428,84 @@ mod tests {
             super::super::job::get(&state, job_id).await,
             Some(JobStatus::Failed(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn disconnect_and_heartbeat_timeout_release_unclaimed_targets() {
+        for timed_out in [false, true] {
+            let state = AppState::default();
+            let planned_worker = Uuid::from_u128(1);
+            let available_worker = Uuid::from_u128(2);
+            providers::register(
+                &state,
+                WorkerRegistration {
+                    worker_id: planned_worker,
+                    hostname: "planned".into(),
+                    capabilities: Capabilities::default(),
+                    resources: Some(protocol::Resources {
+                        platform: "test".into(),
+                        cpu_cores: 8,
+                        memory_bytes: None,
+                        gpu: None,
+                    }),
+                },
+            )
+            .await;
+            providers::register(
+                &state,
+                WorkerRegistration {
+                    worker_id: available_worker,
+                    hostname: "available".into(),
+                    capabilities: Capabilities::default(),
+                    resources: Some(protocol::Resources {
+                        platform: "test".into(),
+                        cpu_cores: 1,
+                        memory_bytes: None,
+                        gpu: None,
+                    }),
+                },
+            )
+            .await;
+            let workflow = job::submit_workflow(
+                &state,
+                WorkflowRequest {
+                    tasks: vec![WorkflowTask {
+                        id: "task".into(),
+                        job: JobRequest {
+                            module_hash: None,
+                            workload: Some(Workload::VectorAdd),
+                            rpc: None,
+                            parameters: Some(serde_json::json!({"value": 1})),
+                            input_blob: None,
+                        },
+                    }],
+                    dependencies: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(workflow.schedule[0].worker_id, planned_worker);
+
+            if timed_out {
+                state
+                    .inner
+                    .write()
+                    .await
+                    .providers
+                    .get_mut(&planned_worker)
+                    .unwrap()
+                    .last_heartbeat = providers::now().saturating_sub(21);
+                reap_expired(&state).await.unwrap();
+            } else {
+                providers::disconnect(&state, planned_worker).await;
+            }
+
+            let assigned = claim(&state, available_worker)
+                .await
+                .unwrap()
+                .expect("another compatible worker can claim the task");
+            assert_eq!(assigned.job_id, workflow.tasks["task"].id);
+            assert_eq!(assigned.assigned_worker, Some(available_worker));
+        }
     }
 }

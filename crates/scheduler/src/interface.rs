@@ -4,6 +4,7 @@ pub use protocol::{
     ResultMapping, ScheduleEntry, WorkerExecutionEstimate, WorkflowDependency,
 };
 
+#[derive(Clone)]
 pub struct WorkflowTask {
     pub task_id: String,
     pub work: WorkUnit,

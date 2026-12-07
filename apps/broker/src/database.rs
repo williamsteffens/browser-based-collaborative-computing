@@ -147,17 +147,6 @@ impl Database {
         Ok(())
     }
 
-    pub async fn delete_jobs(&self, job_ids: &[Uuid]) -> anyhow::Result<()> {
-        if job_ids.is_empty() {
-            return Ok(());
-        }
-        sqlx::query("DELETE FROM jobs WHERE id = ANY($1)")
-            .bind(job_ids.to_vec())
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
     // Assign a work unit to a worker and update the task and job status in the database.
     pub async fn assign_work(&self, work: &WorkUnit) -> anyhow::Result<()> {
         let mut transaction = self.pool.begin().await?;
@@ -217,7 +206,7 @@ impl Database {
         .bind(serde_json::to_value(result)?)
         .execute(&mut *transaction)
         .await?;
-        sqlx::query(
+        let updated = sqlx::query(
             "UPDATE tasks SET status = $2, work_id = NULL, assigned_worker = NULL,
                  lease_expires_at = NULL, attempts = $3
              WHERE id = $1", // TODO: needs to be changed when jobs can have multiple tasks
@@ -227,6 +216,12 @@ impl Database {
         .bind(i32::try_from(work.attempts)?)
         .execute(&mut *transaction)
         .await?;
+        if updated.rows_affected() != 1 {
+            return Err(anyhow!(
+                "persisted task for job {} was not found",
+                work.job_id
+            ));
+        }
         update_job_status(&mut transaction, work.job_id, status).await?;
         transaction.commit().await?;
         Ok(())

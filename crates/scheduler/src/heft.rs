@@ -20,6 +20,7 @@ pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
 pub const STRATEGY: &str = "heft";
 
+#[derive(Clone)]
 pub struct Scheduler {
     state: SchedulerState,
     estimated_durations: HashMap<Uuid, u64>,
@@ -95,7 +96,7 @@ impl Scheduler {
         )
     }
 
-    fn worker_load(&self, worker: Uuid) -> u64 {
+    fn worker_load(&self, worker: Uuid) -> Result<u64, &'static str> {
         self.state
             .queue
             .iter()
@@ -109,13 +110,15 @@ impl Scheduler {
                     .filter(|active| active.worker == worker)
                     .map(|active| &active.work),
             )
-            .map(|work| {
-                self.estimated_durations
-                    .get(&work.job_id)
-                    .copied()
-                    .unwrap_or(0)
+            .try_fold(0_u64, |load, work| {
+                load.checked_add(
+                    self.estimated_durations
+                        .get(&work.job_id)
+                        .copied()
+                        .unwrap_or(0),
+                )
+                .ok_or("HEFT processor load exceeds the supported time range")
             })
-            .fold(0, u64::saturating_add)
     }
 
     /// Plans and queues a dependency graph using HEFT, returning the planned
@@ -125,12 +128,13 @@ impl Scheduler {
         tasks: Vec<HeftTask>,
         dependencies: Vec<WorkflowDependency>,
     ) -> Result<Vec<ScheduleEntry>, &'static str> {
-        let worker_loads: HashMap<_, _> = tasks
-            .first()
-            .into_iter()
-            .flat_map(|task| &task.execution_times)
-            .map(|cost| (cost.worker_id, self.worker_load(cost.worker_id)))
-            .collect();
+        let mut worker_loads = HashMap::new();
+        if let Some(task) = tasks.first() {
+            for cost in &task.execution_times {
+                worker_loads
+                    .insert(cost.worker_id, self.worker_load(cost.worker_id)?);
+            }
+        }
         let plan = plan_heft(&tasks, &dependencies, &worker_loads)?;
         if tasks.iter().any(|task| {
             self.state.target_workers.contains_key(&task.work.job_id)
@@ -237,6 +241,11 @@ impl Scheduler {
         self.state.heartbeat(worker)
     }
 
+    /// Releases worker targets so queued work can be claimed by other workers.
+    pub fn release_worker(&mut self, worker: Uuid) {
+        self.state.release_worker(worker);
+    }
+
     /// Removes an assignment only if the submitting worker still owns it.
     /// Completes an assignment and retains its output for dependent tasks.
     pub fn complete(
@@ -246,13 +255,17 @@ impl Scheduler {
         job_id: Uuid,
         result: &serde_json::Value,
     ) -> Result<Option<WorkUnit>, &'static str> {
-        self.state.complete(
+        let completed = self.state.complete(
             work_id,
             worker,
             job_id,
             result,
             "HEFT result mapping source pointer was not found",
-        )
+        )?;
+        if completed.is_some() {
+            self.estimated_durations.remove(&job_id);
+        }
+        Ok(completed)
     }
 
     /// Gets a live assignment without changing scheduler state.
@@ -277,12 +290,21 @@ impl Scheduler {
         worker: Uuid,
         job_id: Uuid,
     ) -> Option<FailureDisposition> {
-        self.state.fail(work_id, worker, job_id)
+        let disposition = self.state.fail(work_id, worker, job_id)?;
+        if let FailureDisposition::Exhausted { work, blocked } = &disposition {
+            self.estimated_durations.remove(&work.job_id);
+            for work in blocked {
+                self.estimated_durations.remove(&work.job_id);
+            }
+        }
+        Some(disposition)
     }
 
     /// Requeues expired assignments and returns work that exceeded its attempts.
     pub fn reap_expired(&mut self) -> ReapedWork {
-        self.state.reap_expired()
+        let reaped = self.state.reap_expired();
+        self.clear_terminal_estimates(&reaped);
+        reaped
     }
 
     /// Reaps expired assignments except those currently being persisted.
@@ -290,7 +312,15 @@ impl Scheduler {
         &mut self,
         pending_work: &HashSet<Uuid>,
     ) -> ReapedWork {
-        self.state.reap_expired_excluding(pending_work)
+        let reaped = self.state.reap_expired_excluding(pending_work);
+        self.clear_terminal_estimates(&reaped);
+        reaped
+    }
+
+    fn clear_terminal_estimates(&mut self, reaped: &ReapedWork) {
+        for work in reaped.exhausted.iter().chain(reaped.blocked.iter()) {
+            self.estimated_durations.remove(&work.job_id);
+        }
     }
 }
 
@@ -338,7 +368,7 @@ fn plan_heft(
             invalid_dependencies: "HEFT dependencies must not be self-referential or duplicated",
             invalid_mapping: "HEFT result mappings must use valid JSON Pointers",
             missing_mapping_target: "HEFT result mapping target must exist in child parameters",
-            duplicate_mapping_target: "HEFT result mapping targets must be unique per task",
+            overlapping_mapping_target: "HEFT result mapping targets must not overlap",
             cycle: "HEFT dependencies must form a directed acyclic graph",
         },
     )?;
@@ -351,6 +381,10 @@ fn plan_heft(
     let edges = validated.edges;
     let parents = validated.parents;
     let topological = validated.topological;
+    let mut topological_positions = vec![0; tasks.len()];
+    for (position, task_index) in topological.iter().enumerate() {
+        topological_positions[*task_index] = position;
+    }
 
     let execution_cost = |task_index: usize, worker_id: Uuid| {
         tasks[task_index]
@@ -372,13 +406,16 @@ fn plan_heft(
             .map(|(child, communication)| *communication as f64 + ranks[*child])
             .fold(0.0_f64, f64::max);
         ranks[task_index] = average_cost + max_successor;
+        if !ranks[task_index].is_finite() {
+            return Err("HEFT workflow rank exceeds the supported range");
+        }
     }
 
     let mut priority: Vec<_> = (0..tasks.len()).collect();
     priority.sort_by(|left, right| {
-        ranks[*right]
-            .total_cmp(&ranks[*left])
-            .then_with(|| tasks[*left].task_id.cmp(&tasks[*right].task_id))
+        ranks[*right].total_cmp(&ranks[*left]).then_with(|| {
+            topological_positions[*left].cmp(&topological_positions[*right])
+        })
     });
 
     let mut processor_slots = HashMap::<Uuid, Vec<(u64, u64)>>::new();
@@ -393,33 +430,38 @@ fn plan_heft(
     for task_index in priority {
         let mut best: Option<(u64, Uuid, u64)> = None;
         for worker_id in &processor_ids {
-            let earliest_start = parents[task_index]
-                .iter()
-                .map(|(parent, communication)| {
-                    let (parent_worker, parent_end) =
-                        placements[*parent].expect("parent ranks before child");
-                    parent_end.saturating_add(if parent_worker == *worker_id {
-                        0
-                    } else {
-                        *communication
-                    })
-                })
-                .max()
-                .unwrap_or(0);
+            let mut earliest_start = 0;
+            for (parent, communication) in &parents[task_index] {
+                let Some((parent_worker, parent_end)) = placements[*parent]
+                else {
+                    return Err("HEFT parent placement must precede its child");
+                };
+                let dependency_start = if parent_worker == *worker_id {
+                    parent_end
+                } else {
+                    parent_end.checked_add(*communication).ok_or(
+                        "HEFT workflow schedule exceeds the supported time range",
+                    )?
+                };
+                earliest_start = earliest_start.max(dependency_start);
+            }
             let duration = execution_cost(task_index, *worker_id);
             let slots = processor_slots.entry(*worker_id).or_default();
             let mut start = earliest_start;
             for (slot_start, slot_end) in slots.iter().copied() {
-                if start.saturating_add(duration) <= slot_start {
+                let finish = start.checked_add(duration).ok_or(
+                    "HEFT workflow schedule exceeds the supported time range",
+                )?;
+                if finish <= slot_start {
                     break;
                 }
-                if start < slot_end
-                    && start.saturating_add(duration) > slot_start
-                {
+                if start < slot_end && finish > slot_start {
                     start = slot_end;
                 }
             }
-            let finish = start.saturating_add(duration);
+            let finish = start.checked_add(duration).ok_or(
+                "HEFT workflow schedule exceeds the supported time range",
+            )?;
             if best.is_none_or(|(best_finish, best_worker, _)| {
                 finish < best_finish
                     || (finish == best_finish && *worker_id < best_worker)
@@ -449,6 +491,7 @@ fn plan_heft(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::ResultMapping;
     use protocol::WorkUnit;
 
     fn work(module_hash: Option<&str>) -> WorkUnit {
@@ -487,6 +530,24 @@ mod tests {
                     duration: *duration,
                 })
                 .collect(),
+        }
+    }
+
+    fn workflow_task(
+        task_id: &str,
+        worker_id: Uuid,
+        duration: u64,
+        parameters: Option<serde_json::Value>,
+    ) -> HeftTask {
+        let mut work = work(None);
+        work.parameters = parameters;
+        HeftTask {
+            task_id: task_id.to_owned(),
+            work,
+            execution_times: vec![WorkerExecutionEstimate {
+                worker_id,
+                duration,
+            }],
         }
     }
 
@@ -641,6 +702,221 @@ mod tests {
                 .assign(worker, &capabilities(false, true))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn rank_ties_preserve_parent_before_child_topology() {
+        let worker = Uuid::new_v4();
+        let parent = workflow_task("z-parent", worker, u64::MAX - 10, None);
+        let child = workflow_task("a-child", worker, 1, None);
+        let mut scheduler = Scheduler::default();
+
+        let schedule = scheduler
+            .submit_heft(
+                vec![parent, child],
+                vec![WorkflowDependency {
+                    from: "z-parent".into(),
+                    to: "a-child".into(),
+                    communication_cost: 0,
+                    result_mapping: None,
+                }],
+            )
+            .unwrap();
+
+        assert_eq!(schedule[0].task_id, "z-parent");
+        assert_eq!(schedule[1].task_id, "a-child");
+    }
+
+    #[test]
+    fn rejects_heft_schedules_that_overflow_u64_time() {
+        let worker = Uuid::new_v4();
+        let parent = workflow_task("parent", worker, u64::MAX, None);
+        let child = workflow_task("child", worker, 1, None);
+        let mut scheduler = Scheduler::default();
+
+        let result = scheduler.submit_heft(
+            vec![parent, child],
+            vec![WorkflowDependency {
+                from: "parent".into(),
+                to: "child".into(),
+                communication_cost: 0,
+                result_mapping: None,
+            }],
+        );
+
+        assert!(result.is_err());
+        assert!(scheduler.state.queue.is_empty());
+    }
+
+    #[test]
+    fn rejects_overlapping_decoded_mapping_targets_but_allows_siblings() {
+        let worker = Uuid::new_v4();
+        let submit_with_targets = |targets: &[&str], parameters| {
+            let mut tasks = Vec::new();
+            let mut dependencies = Vec::new();
+            for (index, target) in targets.iter().enumerate() {
+                let parent_id = format!("parent-{index}");
+                tasks.push(workflow_task(&parent_id, worker, 1, None));
+                dependencies.push(WorkflowDependency {
+                    from: parent_id,
+                    to: "child".into(),
+                    communication_cost: 0,
+                    result_mapping: Some(ResultMapping {
+                        source: String::new(),
+                        target: (*target).into(),
+                    }),
+                });
+            }
+            tasks.push(workflow_task("child", worker, 1, Some(parameters)));
+            Scheduler::default().submit_heft(tasks, dependencies)
+        };
+        let parameters = serde_json::json!({
+            "nested": {"value": 0},
+            "nested/part": {"value": 0},
+            "left": 0,
+            "right": 0
+        });
+
+        assert!(
+            submit_with_targets(
+                &["/nested", "/nested/value"],
+                parameters.clone()
+            )
+            .is_err()
+        );
+        assert!(
+            submit_with_targets(
+                &["/nested~1part", "/nested~1part/value"],
+                parameters.clone()
+            )
+            .is_err()
+        );
+        assert!(
+            submit_with_targets(&["", "/nested"], parameters.clone()).is_err()
+        );
+        assert!(submit_with_targets(&["/left", "/right"], parameters).is_ok());
+    }
+
+    #[test]
+    fn planned_and_expired_work_can_be_claimed_by_another_worker() {
+        let planned_worker = Uuid::from_u128(1);
+        let replacement_worker = Uuid::from_u128(2);
+        let task = workflow_task("task", planned_worker, 1, None);
+        let job_id = task.work.job_id;
+        let mut scheduler = Scheduler::new(Duration::ZERO, 2).unwrap();
+        scheduler.submit_heft(vec![task], vec![]).unwrap();
+
+        scheduler.release_worker(planned_worker);
+        let first = scheduler
+            .assign(replacement_worker, &capabilities(false, true))
+            .unwrap();
+        assert_eq!(first.job_id, job_id);
+        assert_eq!(first.assigned_worker, Some(replacement_worker));
+
+        let reaped = scheduler.reap_expired();
+        assert_eq!(reaped.retried.len(), 1);
+        assert!(!scheduler.state.target_workers.contains_key(&job_id));
+        let retry = scheduler
+            .assign(replacement_worker, &capabilities(false, true))
+            .unwrap();
+        assert_eq!(retry.job_id, job_id);
+    }
+
+    #[test]
+    fn workflow_metadata_is_released_after_the_last_mapped_child_finishes() {
+        let worker = Uuid::new_v4();
+        let parent = workflow_task("parent", worker, 1, None);
+        let parent_id = parent.work.job_id;
+        let child_parameters = || Some(serde_json::json!({"value": 0}));
+        let first = workflow_task("first", worker, 1, child_parameters());
+        let first_id = first.work.job_id;
+        let second = workflow_task("second", worker, 1, child_parameters());
+        let second_id = second.work.job_id;
+        let dependencies = ["first", "second"]
+            .into_iter()
+            .map(|child| WorkflowDependency {
+                from: "parent".into(),
+                to: child.into(),
+                communication_cost: 0,
+                result_mapping: Some(ResultMapping {
+                    source: "/value".into(),
+                    target: "/value".into(),
+                }),
+            })
+            .collect();
+        let mut scheduler = Scheduler::default();
+        scheduler
+            .submit_heft(vec![parent, first, second], dependencies)
+            .unwrap();
+
+        let assigned_parent = scheduler
+            .assign(worker, &capabilities(false, true))
+            .unwrap();
+        scheduler
+            .complete(
+                assigned_parent.id,
+                worker,
+                parent_id,
+                &serde_json::json!({"value": 7}),
+            )
+            .unwrap();
+        assert_eq!(
+            scheduler.state.pending_result_consumers.get(&parent_id),
+            Some(&2)
+        );
+
+        let assigned_first = scheduler
+            .assign(worker, &capabilities(false, true))
+            .unwrap();
+        let remaining_child_id = if assigned_first.job_id == first_id {
+            second_id
+        } else {
+            assert_eq!(assigned_first.job_id, second_id);
+            first_id
+        };
+        assert!(matches!(
+            scheduler.fail(assigned_first.id, worker, assigned_first.job_id),
+            Some(FailureDisposition::Retrying(_))
+        ));
+        assert!(scheduler.state.completed_results.contains_key(&parent_id));
+
+        let retried_first = scheduler
+            .assign(worker, &capabilities(false, true))
+            .unwrap();
+        assert_eq!(retried_first.job_id, assigned_first.job_id);
+        scheduler
+            .complete(
+                retried_first.id,
+                worker,
+                retried_first.job_id,
+                &serde_json::Value::Null,
+            )
+            .unwrap();
+        assert!(scheduler.state.completed_results.contains_key(&parent_id));
+
+        let assigned_second = scheduler
+            .assign(worker, &capabilities(false, true))
+            .unwrap();
+        assert_eq!(assigned_second.job_id, remaining_child_id);
+        assert_eq!(
+            assigned_second.parameters,
+            Some(serde_json::json!({"value": 7}))
+        );
+        scheduler
+            .complete(
+                assigned_second.id,
+                worker,
+                remaining_child_id,
+                &serde_json::Value::Null,
+            )
+            .unwrap();
+
+        assert!(scheduler.state.completed_results.is_empty());
+        assert!(scheduler.state.completed_tasks.is_empty());
+        assert!(scheduler.state.pending_result_consumers.is_empty());
+        assert!(scheduler.state.task_parents.is_empty());
+        assert!(scheduler.state.target_workers.is_empty());
+        assert!(scheduler.estimated_durations.is_empty());
     }
 
     #[test]

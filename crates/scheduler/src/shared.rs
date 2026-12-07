@@ -34,7 +34,7 @@ pub(super) struct WorkflowValidationErrors {
     pub(super) invalid_dependencies: &'static str,
     pub(super) invalid_mapping: &'static str,
     pub(super) missing_mapping_target: &'static str,
-    pub(super) duplicate_mapping_target: &'static str,
+    pub(super) overlapping_mapping_target: &'static str,
     pub(super) cycle: &'static str,
 }
 
@@ -44,6 +44,7 @@ pub(super) struct ValidatedWorkflow {
     pub(super) topological: Vec<usize>,
 }
 
+#[derive(Clone)]
 pub(super) struct SchedulerState {
     pub(super) queue: VecDeque<WorkUnit>,
     pub(super) in_flight: HashMap<Uuid, InFlight>,
@@ -52,7 +53,6 @@ pub(super) struct SchedulerState {
     pub(super) completed_tasks: HashSet<Uuid>,
     pub(super) completed_results: HashMap<Uuid, serde_json::Value>,
     pub(super) pending_result_consumers: HashMap<Uuid, usize>,
-    pub(super) blocked_tasks: HashSet<Uuid>,
     pub(super) lease: Duration,
     pub(super) max_attempts: u32,
 }
@@ -99,7 +99,7 @@ pub(super) fn validate_workflow<'a>(
     let mut edges = vec![Vec::new(); tasks.len()];
     let mut parents = vec![Vec::new(); tasks.len()];
     let mut edge_set = HashSet::new();
-    let mut mapping_targets = HashSet::new();
+    let mut mapping_targets = Vec::<(usize, Vec<String>)>::new();
     for dependency in dependencies {
         let Some(&from) = task_indices.get(dependency.from) else {
             return Err(errors.unknown_parent);
@@ -122,9 +122,16 @@ pub(super) fn validate_workflow<'a>(
             {
                 return Err(errors.missing_mapping_target);
             }
-            if !mapping_targets.insert((to, target)) {
-                return Err(errors.duplicate_mapping_target);
+            let target_path = json_pointer_tokens(target)
+                .expect("validated JSON Pointer has valid tokens");
+            if mapping_targets.iter().any(|(task, path)| {
+                *task == to
+                    && (path.starts_with(&target_path)
+                        || target_path.starts_with(path))
+            }) {
+                return Err(errors.overlapping_mapping_target);
             }
+            mapping_targets.push((to, target_path));
         }
         edges[from].push((to, dependency.communication_cost));
         parents[to].push((from, dependency.communication_cost));
@@ -157,12 +164,14 @@ pub(super) fn validate_workflow<'a>(
     })
 }
 
+#[derive(Clone)]
 pub(super) struct InFlight {
     pub(super) work: WorkUnit,
     pub(super) worker: Uuid,
     expires_at: Instant,
 }
 
+#[derive(Clone)]
 pub(super) struct TaskDependency {
     pub(super) parent: Uuid,
     pub(super) result_mapping: Option<ResultMapping>,
@@ -184,7 +193,6 @@ impl SchedulerState {
             completed_tasks: HashSet::new(),
             completed_results: HashMap::new(),
             pending_result_consumers: HashMap::new(),
-            blocked_tasks: HashSet::new(),
             lease,
             max_attempts,
         })
@@ -192,6 +200,10 @@ impl SchedulerState {
 
     pub(super) fn submit(&mut self, work: WorkUnit) {
         self.queue.push_back(work);
+    }
+
+    pub(super) fn release_worker(&mut self, worker: Uuid) {
+        self.target_workers.retain(|_, target| *target != worker);
     }
 
     pub(super) fn assign(
@@ -298,6 +310,23 @@ impl SchedulerState {
         result: &serde_json::Value,
         invalid_mapping_error: &'static str,
     ) -> Result<Option<WorkUnit>, &'static str> {
+        self.complete_inner(
+            work_id,
+            worker,
+            job_id,
+            result,
+            invalid_mapping_error,
+        )
+    }
+
+    fn complete_inner(
+        &mut self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+        result: &serde_json::Value,
+        invalid_mapping_error: &'static str,
+    ) -> Result<Option<WorkUnit>, &'static str> {
         let Some(assignment) = self.in_flight.get(&work_id) else {
             return Ok(None);
         };
@@ -318,13 +347,13 @@ impl SchedulerState {
         let Some(work) = self.take_assignment(work_id, worker, job_id) else {
             return Ok(None);
         };
-        self.release_result_consumers(work.job_id);
         if self.task_parents.contains_key(&work.job_id) {
             self.completed_tasks.insert(work.job_id);
         }
         if self.pending_result_consumers.contains_key(&job_id) {
             self.completed_results.insert(job_id, result.clone());
         }
+        self.finish_task(work.job_id);
         Ok(Some(work))
     }
 
@@ -338,10 +367,11 @@ impl SchedulerState {
         work.assigned_worker = None;
         work.lease_expires_at = None;
         if work.attempts >= self.max_attempts {
-            self.release_result_consumers(work.job_id);
             let blocked = self.block_dependents(work.job_id);
+            self.finish_task(work.job_id);
             Some(FailureDisposition::Exhausted { work, blocked })
         } else {
+            self.target_workers.remove(&work.job_id);
             self.queue.push_front(work.clone());
             Some(FailureDisposition::Retrying(work))
         }
@@ -384,10 +414,11 @@ impl SchedulerState {
             work.assigned_worker = None;
             work.lease_expires_at = None;
             if work.attempts >= self.max_attempts {
-                self.release_result_consumers(work.job_id);
                 reaped.blocked.extend(self.block_dependents(work.job_id));
+                self.finish_task(work.job_id);
                 reaped.exhausted.push(work);
             } else {
+                self.target_workers.remove(&work.job_id);
                 self.queue.push_front(work.clone());
                 reaped.retried.push(work);
             }
@@ -414,6 +445,7 @@ impl SchedulerState {
     fn block_dependents(&mut self, task_id: Uuid) -> Vec<WorkUnit> {
         let mut blocked = Vec::new();
         let mut frontier = vec![task_id];
+        let mut visited = HashSet::new();
         while let Some(parent) = frontier.pop() {
             let children: Vec<_> = self
                 .task_parents
@@ -424,10 +456,9 @@ impl SchedulerState {
                 .map(|(child, _)| *child)
                 .collect();
             for child in children {
-                if !self.blocked_tasks.insert(child) {
+                if !visited.insert(child) {
                     continue;
                 }
-                self.release_result_consumers(child);
                 if let Some(position) =
                     self.queue.iter().position(|work| work.job_id == child)
                     && let Some(work) = self.queue.remove(position)
@@ -435,21 +466,20 @@ impl SchedulerState {
                     blocked.push(work);
                 }
                 frontier.push(child);
+                self.finish_task(child);
             }
         }
         blocked
     }
 
-    fn release_result_consumers(&mut self, task_id: Uuid) {
-        let parents: Vec<_> = self
-            .task_parents
-            .get(&task_id)
-            .into_iter()
-            .flatten()
-            .filter(|dependency| dependency.result_mapping.is_some())
-            .map(|dependency| dependency.parent)
-            .collect();
-        for parent in parents {
+    fn finish_task(&mut self, task_id: Uuid) {
+        self.target_workers.remove(&task_id);
+        let parents = self.task_parents.remove(&task_id).unwrap_or_default();
+        for dependency in &parents {
+            if dependency.result_mapping.is_none() {
+                continue;
+            }
+            let parent = dependency.parent;
             let Some(remaining) =
                 self.pending_result_consumers.get_mut(&parent)
             else {
@@ -461,25 +491,57 @@ impl SchedulerState {
                 self.completed_results.remove(&parent);
             }
         }
+
+        for parent in parents.iter().map(|dependency| dependency.parent) {
+            if !self.has_unfinished_children(parent) {
+                self.completed_tasks.remove(&parent);
+            }
+        }
+        if !self.has_unfinished_children(task_id) {
+            self.completed_tasks.remove(&task_id);
+            self.pending_result_consumers.remove(&task_id);
+            self.completed_results.remove(&task_id);
+        }
+    }
+
+    fn has_unfinished_children(&self, parent: Uuid) -> bool {
+        self.task_parents
+            .values()
+            .flatten()
+            .any(|dependency| dependency.parent == parent)
     }
 }
 
 pub(super) fn is_valid_json_pointer(pointer: &str) -> bool {
+    json_pointer_tokens(pointer).is_some()
+}
+
+fn json_pointer_tokens(pointer: &str) -> Option<Vec<String>> {
     if pointer.is_empty() {
-        return true;
+        return Some(Vec::new());
     }
     if !pointer.starts_with('/') {
-        return false;
+        return None;
     }
-    pointer.split('/').skip(1).all(|token| {
+
+    let mut tokens = Vec::new();
+    for token in pointer.split('/').skip(1) {
+        let mut decoded = String::new();
         let mut chars = token.chars();
         while let Some(ch) = chars.next() {
-            if ch == '~' && !matches!(chars.next(), Some('0' | '1')) {
-                return false;
+            if ch == '~' {
+                match chars.next()? {
+                    '0' => decoded.push('~'),
+                    '1' => decoded.push('/'),
+                    _ => return None,
+                }
+            } else {
+                decoded.push(ch);
             }
         }
-        true
-    })
+        tokens.push(decoded);
+    }
+    Some(tokens)
 }
 
 fn unix_seconds() -> u64 {

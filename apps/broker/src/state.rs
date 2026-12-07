@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 /// Shared state. Controllers access it through service operations.
@@ -14,6 +14,7 @@ use uuid::Uuid;
 pub struct AppState {
     pub(crate) inner: Arc<RwLock<BrokerState>>,
     pub(crate) storage: Storage,
+    pub(crate) workflow_submissions: Arc<Mutex<()>>,
 }
 
 impl AppState {
@@ -24,6 +25,7 @@ impl AppState {
                 ..BrokerState::default()
             })),
             storage: Storage::InMemory,
+            workflow_submissions: Arc::new(Mutex::new(())),
         }
     }
 
@@ -48,6 +50,7 @@ impl AppState {
         Ok(Self {
             inner: Arc::new(RwLock::new(broker)),
             storage: Storage::Postgres(database),
+            workflow_submissions: Arc::new(Mutex::new(())),
         })
     }
 
@@ -168,16 +171,6 @@ impl Storage {
         match self {
             Self::InMemory => Ok(()),
             Self::Postgres(database) => database.create_jobs(jobs).await,
-        }
-    }
-
-    pub(crate) async fn delete_jobs(
-        &self,
-        job_ids: &[Uuid],
-    ) -> anyhow::Result<()> {
-        match self {
-            Self::InMemory => Ok(()),
-            Self::Postgres(database) => database.delete_jobs(job_ids).await,
         }
     }
 

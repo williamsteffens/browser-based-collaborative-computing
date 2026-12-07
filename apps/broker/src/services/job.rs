@@ -22,36 +22,9 @@ pub async fn submit(
     state: &AppState,
     request: JobRequest,
 ) -> Result<Job, ServiceError> {
+    let _submission = state.workflow_submissions.lock().await;
     validate_submission(&request)?;
-
-    if let Some(hash) = &request.module_hash {
-        match state.module_exists(hash).await {
-            Ok(true) => {}
-            Ok(false) => {
-                return Err(ServiceError::InvalidRequest(
-                    "upload the referenced WASM module first",
-                ));
-            }
-            Err(error) => {
-                tracing::error!(%error, %hash, "failed to verify referenced WASM module");
-                return Err(ServiceError::Internal);
-            }
-        }
-    }
-    if let Some(id) = request.input_blob {
-        match state.blob_exists(id).await {
-            Ok(true) => {}
-            Ok(false) => {
-                return Err(ServiceError::InvalidRequest(
-                    "upload the referenced input blob first",
-                ));
-            }
-            Err(error) => {
-                tracing::error!(%error, %id, "failed to verify referenced input blob");
-                return Err(ServiceError::Internal);
-            }
-        }
-    }
+    validate_references(state, &request).await?;
 
     let job = Job {
         id: Uuid::new_v4(),
@@ -115,6 +88,7 @@ pub async fn submit_workflow(
     state: &AppState,
     request: WorkflowRequest,
 ) -> Result<Workflow, ServiceError> {
+    let _submission = state.workflow_submissions.lock().await;
     if request.tasks.is_empty() {
         return Err(ServiceError::InvalidRequest(
             "workflow must contain at least one task",
@@ -123,27 +97,14 @@ pub async fn submit_workflow(
 
     for task in &request.tasks {
         validate_submission(&task.job)?;
+        validate_references(state, &task.job).await?;
     }
 
-    let mut inner = state.inner.write().await;
     let mut task_jobs = HashMap::new();
     let mut jobs_by_task = HashMap::new();
     let mut workflow_tasks = Vec::with_capacity(request.tasks.len());
 
-    let online_providers: Vec<_> = inner
-        .providers
-        .values()
-        .filter(|provider| provider.status == protocol::WorkerStatus::Online)
-        .collect();
-
     for task in request.tasks {
-        if let Some(hash) = &task.job.module_hash
-            && !inner.modules.contains_key(hash)
-        {
-            return Err(ServiceError::InvalidRequest(
-                "upload the referenced WASM module first",
-            ));
-        }
         let job = Job {
             id: Uuid::new_v4(),
             module_hash: task.job.module_hash,
@@ -173,6 +134,15 @@ pub async fn submit_workflow(
         });
     }
 
+    let online_providers: Vec<_> = state
+        .inner
+        .read()
+        .await
+        .providers
+        .values()
+        .filter(|provider| provider.status == protocol::WorkerStatus::Online)
+        .cloned()
+        .collect();
     let compatible_providers: Vec<_> = online_providers
         .into_iter()
         .filter(|provider| {
@@ -200,6 +170,14 @@ pub async fn submit_workflow(
             .collect();
     }
 
+    state
+        .inner
+        .read()
+        .await
+        .scheduler
+        .validate_workflow(&workflow_tasks, &request.dependencies)
+        .map_err(ServiceError::InvalidRequest)?;
+
     let jobs_by_id: HashMap<_, _> =
         jobs_by_task.values().map(|job| (job.id, job)).collect();
     let persisted_jobs: Vec<_> = workflow_tasks
@@ -213,7 +191,6 @@ pub async fn submit_workflow(
             )
         })
         .collect();
-    let persisted_job_ids: Vec<_> = task_jobs.values().copied().collect();
     if let Err(error) = state.storage.create_jobs(&persisted_jobs).await {
         tracing::error!(%error, task_count = persisted_jobs.len(),
             "failed to persist submitted workflow");
@@ -221,21 +198,15 @@ pub async fn submit_workflow(
     }
     drop(persisted_jobs);
 
-    let schedule = match inner
+    let mut inner = state.inner.write().await;
+    let schedule = inner
         .scheduler
         .submit_workflow(workflow_tasks, request.dependencies)
-    {
-        Ok(schedule) => schedule,
-        Err(error) => {
-            if let Err(storage_error) =
-                state.storage.delete_jobs(&persisted_job_ids).await
-            {
-                tracing::error!(%storage_error,
-                    "failed to roll back rejected workflow persistence");
-            }
-            return Err(ServiceError::InvalidRequest(error));
-        }
-    };
+        .map_err(|error| {
+            tracing::error!(%error,
+                "validated workflow could not be published after persistence");
+            ServiceError::Internal
+        })?;
 
     for job_id in task_jobs.values() {
         inner.jobs.insert(*job_id, JobStatus::Queued);
@@ -264,6 +235,41 @@ fn synthetic_work_size(parameters: Option<&serde_json::Value>) -> u64 {
         .unwrap_or_default()
         .saturating_mul(1_000)
         .max(1)
+}
+
+async fn validate_references(
+    state: &AppState,
+    request: &JobRequest,
+) -> Result<(), ServiceError> {
+    if let Some(hash) = &request.module_hash {
+        match state.module_exists(hash).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::InvalidRequest(
+                    "upload the referenced WASM module first",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, %hash, "failed to verify referenced WASM module");
+                return Err(ServiceError::Internal);
+            }
+        }
+    }
+    if let Some(id) = request.input_blob {
+        match state.blob_exists(id).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::InvalidRequest(
+                    "upload the referenced input blob first",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, %id, "failed to verify referenced input blob");
+                return Err(ServiceError::Internal);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A job is either a built-in workload or a module invocation, never both.

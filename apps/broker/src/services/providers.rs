@@ -58,6 +58,7 @@ pub async fn disconnect(state: &AppState, worker_id: uuid::Uuid) {
         provider.status = WorkerStatus::Offline;
         tracing::info!(%worker_id, "provider disconnected");
     }
+    inner.scheduler.release_worker(worker_id);
 }
 
 pub(super) fn now() -> u64 {

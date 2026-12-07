@@ -16,6 +16,7 @@ pub use interface::{
 };
 
 /// The scheduling algorithm selected when the broker starts.
+#[derive(Clone)]
 pub enum Scheduler {
     Heft(heft::Scheduler),
     Fifo(fifo::Scheduler),
@@ -75,6 +76,17 @@ impl Scheduler {
         }
     }
 
+    pub fn validate_workflow(
+        &self,
+        tasks: &[WorkflowTask],
+        dependencies: &[WorkflowDependency],
+    ) -> Result<(), &'static str> {
+        let mut candidate = self.clone();
+        candidate
+            .submit_workflow(tasks.to_vec(), dependencies.to_vec())
+            .map(|_| ())
+    }
+
     pub fn assign(
         &mut self,
         worker: Uuid,
@@ -109,6 +121,13 @@ impl Scheduler {
         }
     }
 
+    pub fn release_worker(&mut self, worker: Uuid) {
+        match self {
+            Self::Heft(scheduler) => scheduler.release_worker(worker),
+            Self::Fifo(scheduler) => scheduler.release_worker(worker),
+        }
+    }
+
     pub fn complete(
         &mut self,
         work_id: Uuid,
@@ -123,6 +142,20 @@ impl Scheduler {
             Self::Fifo(scheduler) => {
                 scheduler.complete(work_id, worker, job_id, result)
             }
+        }
+    }
+
+    pub fn validate_completion(
+        &self,
+        work_id: Uuid,
+        worker: Uuid,
+        job_id: Uuid,
+        result: &serde_json::Value,
+    ) -> Result<(), &'static str> {
+        let mut candidate = self.clone();
+        match candidate.complete(work_id, worker, job_id, result)? {
+            Some(_) => Ok(()),
+            None => Err("assignment is no longer active"),
         }
     }
 

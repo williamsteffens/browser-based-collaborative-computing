@@ -282,3 +282,25 @@ async fn wasm_jobs_pass_input_and_output_blobs_through() {
     let status = get_json(app, &format!("/jobs/{job_id}")).await;
     assert_eq!(status["Completed"]["output_blob"], json!(output.id));
 }
+
+#[tokio::test]
+async fn workflows_reject_nonexistent_input_blobs_before_persisting() {
+    let app = server::router(AppState::default());
+    let response = post_json(
+        app.clone(),
+        "/workflows",
+        serde_json::json!({
+            "tasks": [{
+                "id": "task",
+                "job": {
+                    "workload": "vector_add",
+                    "input_blob": uuid::Uuid::new_v4(),
+                }
+            }]
+        }),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(get_json(app, "/jobs/status").await, serde_json::json!({}));
+}

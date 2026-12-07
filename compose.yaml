@@ -40,7 +40,7 @@ services:
             - --port
             - "42069"
             - --scheduler
-            - ${BROKER_SCHEDULER:-heft}
+            - ${BROKER_SCHEDULER:-fifo}
         environment:
             DATABASE_URL: ${DATABASE_URL:-postgres://${BROKER_DB_USER:-bbcc}:${BROKER_DB_PASSWORD:-bbcc}@db:5432/${BROKER_DB_NAME:-bbcc}}
         ports:

@@ -18,13 +18,13 @@ pub struct WorkflowTask {
     pub job: JobRequest,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkerExecutionEstimate {
     pub worker_id: Uuid,
     pub duration: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkflowDependency {
     pub from: String,
     pub to: String,
@@ -48,7 +48,7 @@ pub struct Workflow {
     pub schedule: Vec<ScheduleEntry>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ScheduleEntry {
     pub task_id: String,
     pub job_id: Uuid,

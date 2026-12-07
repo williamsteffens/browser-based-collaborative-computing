@@ -20,6 +20,7 @@ pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
 pub const STRATEGY: &str = "fifo";
 
+#[derive(Clone)]
 pub struct Scheduler {
     state: SchedulerState,
 }
@@ -103,7 +104,7 @@ impl Scheduler {
                 invalid_dependencies: "workflow dependencies must not be self-referential or duplicated",
                 invalid_mapping: "workflow result mappings must use valid JSON Pointers",
                 missing_mapping_target: "workflow result mapping target must exist in child parameters",
-                duplicate_mapping_target: "workflow result mapping targets must be unique per task",
+                overlapping_mapping_target: "workflow result mapping targets must not overlap",
                 cycle: "workflow dependencies must form a directed acyclic graph",
             },
         )?;
@@ -148,6 +149,7 @@ impl Scheduler {
 
         let mut end_times = vec![0_u64; tasks.len()];
         let mut processor_available = HashMap::<Uuid, u64>::new();
+        let mut planned_workers = HashMap::<Uuid, Uuid>::new();
         let mut schedule = Vec::with_capacity(tasks.len());
         for index in validated.topological {
             let task = &tasks[index];
@@ -160,22 +162,23 @@ impl Scheduler {
                 .filter(|dependency| dependency.to == task.task_id)
             {
                 let parent_index = task_indices[dependency.from.as_str()];
-                let parent_worker = self
-                    .state
-                    .target_workers
-                    .get(&tasks[parent_index].work.job_id);
-                let communication_cost = if parent_worker == Some(&worker_id) {
-                    0
+                let parent_worker =
+                    planned_workers.get(&tasks[parent_index].work.job_id);
+                let dependency_start = if parent_worker == Some(&worker_id) {
+                    end_times[parent_index]
                 } else {
-                    dependency.communication_cost
+                    end_times[parent_index]
+                        .checked_add(dependency.communication_cost)
+                        .ok_or("FIFO workflow schedule exceeds the supported time range")?
                 };
-                start = start.max(
-                    end_times[parent_index].saturating_add(communication_cost),
-                );
+                start = start.max(dependency_start);
             }
-            let end = start.saturating_add(duration);
+            let end = start.checked_add(duration).ok_or(
+                "FIFO workflow schedule exceeds the supported time range",
+            )?;
             end_times[index] = end;
             processor_available.insert(worker_id, end);
+            planned_workers.insert(task.work.job_id, worker_id);
             schedule.push(ScheduleEntry {
                 task_id: task.task_id.clone(),
                 job_id: task.work.job_id,
@@ -184,9 +187,6 @@ impl Scheduler {
                 start_time: start,
                 end_time: end,
             });
-            self.state
-                .target_workers
-                .insert(task.work.job_id, worker_id);
         }
         schedule.sort_by_key(|entry| task_indices[entry.task_id.as_str()]);
 
@@ -227,6 +227,11 @@ impl Scheduler {
     /// Renews all active assignments belonging to this worker.
     pub fn heartbeat(&mut self, worker: Uuid) -> bool {
         self.state.heartbeat(worker)
+    }
+
+    /// Releases worker targets so queued work can be claimed by other workers.
+    pub fn release_worker(&mut self, worker: Uuid) {
+        self.state.release_worker(worker);
     }
 
     /// Removes an assignment only if the submitting worker still owns it.
@@ -288,6 +293,7 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::WorkflowTask;
     use protocol::WorkUnit;
 
     fn work(module_hash: Option<&str>) -> WorkUnit {
@@ -309,6 +315,21 @@ mod tests {
         Capabilities {
             supports_wasm,
             supports_builtins: true,
+        }
+    }
+
+    fn workflow_task(
+        task_id: &str,
+        worker_id: Uuid,
+        duration: u64,
+    ) -> WorkflowTask {
+        WorkflowTask {
+            task_id: task_id.into(),
+            work: work(None),
+            estimates: vec![WorkerExecutionEstimate {
+                worker_id,
+                duration,
+            }],
         }
     }
 
@@ -448,5 +469,52 @@ mod tests {
 
         assert!(scheduler.heartbeat(worker));
         assert!(scheduler.reap_expired().retried.is_empty());
+    }
+
+    #[test]
+    fn workflow_tasks_are_not_pinned_to_the_first_estimated_worker() {
+        let planned_worker = Uuid::from_u128(1);
+        let available_worker = Uuid::from_u128(2);
+        let first = workflow_task("first", planned_worker, 1);
+        let first_job_id = first.work.job_id;
+        let second = workflow_task("second", planned_worker, 1);
+        let second_job_id = second.work.job_id;
+        let mut scheduler = Scheduler::default();
+
+        scheduler
+            .submit_workflow(vec![first, second], vec![])
+            .unwrap();
+        assert!(scheduler.state.target_workers.is_empty());
+
+        let assigned = scheduler
+            .assign(available_worker, &capabilities(false))
+            .unwrap();
+        assert_eq!(assigned.job_id, first_job_id);
+        assert_eq!(assigned.assigned_worker, Some(available_worker));
+        let assigned = scheduler
+            .assign(planned_worker, &capabilities(false))
+            .unwrap();
+        assert_eq!(assigned.job_id, second_job_id);
+    }
+
+    #[test]
+    fn workflow_schedule_rejects_time_overflow() {
+        let worker = Uuid::new_v4();
+        let first = workflow_task("parent", worker, u64::MAX);
+        let second = workflow_task("child", worker, 1);
+        let mut scheduler = Scheduler::default();
+
+        let result = scheduler.submit_workflow(
+            vec![first, second],
+            vec![WorkflowDependency {
+                from: "parent".into(),
+                to: "child".into(),
+                communication_cost: 0,
+                result_mapping: None,
+            }],
+        );
+
+        assert!(result.is_err());
+        assert!(scheduler.state.queue.is_empty());
     }
 }
