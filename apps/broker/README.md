@@ -68,6 +68,15 @@ Its development defaults are database/user/password `bbcc`; override `BROKER_DB_
 These defaults are for development only.
 If running the broker outside Compose, apply migrations with Flyway and set a PostgreSQL connection URL.
 
+HEFT is the Compose default. To run the stack with FIFO:
+
+```bash
+BROKER_SCHEDULER=fifo docker compose up --build
+```
+
+Set `BROKER_SCHEDULER=heft` or leave it unset for HEFT. Only `heft` and `fifo`
+are accepted.
+
 Jobs, queued/running tasks, execution results, and WASM modules are stored in PostgreSQL.
 Queued work survives restarts; assignments interrupted by a broker restart are requeued and may execute again.
 Provider registrations and heartbeats remain in memory.
