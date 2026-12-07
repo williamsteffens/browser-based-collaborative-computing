@@ -1,5 +1,6 @@
 import "./style.css";
 import { resolve_worker_id } from "./identity";
+import { http_client, send } from "./http";
 import type { WorkResult, WorkUnit } from "./protocol";
 
 const element = (id: string) => document.getElementById(id)!;
@@ -26,13 +27,12 @@ class HttpError extends Error {
 }
 
 async function request(path: string, body?: unknown): Promise<Response> {
-    const response = await fetch(path, {
+    const response = await send(path, {
         method: body === undefined ? "GET" : "POST",
         headers: body === undefined ? {} : {
             "Content-Type": "application/json",
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
         throw new HttpError(response.status, await response.text());
@@ -62,6 +62,7 @@ async function register(): Promise<void> {
 function execute(work: WorkUnit): Promise<WorkResult> {
     worker ??= new Worker(new URL("./wasm-worker.ts", import.meta.url), {
         type: "module",
+        name: http_client,
     });
     return new Promise((resolve) => {
         const finish = (

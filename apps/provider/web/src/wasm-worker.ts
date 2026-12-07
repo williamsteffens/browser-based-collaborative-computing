@@ -1,10 +1,11 @@
 import type { WorkResult, WorkUnit } from "./protocol";
 import { Exit, WASI_MODULE, Wasi } from "./wasi";
+import { send } from "./http";
 
 const modules = new Map<string, WebAssembly.Module>();
 
 async function download(path: string): Promise<ArrayBuffer> {
-    const response = await fetch(path, { signal: AbortSignal.timeout(10_000) });
+    const response = await send(path);
     if (!response.ok) {
         throw new Error(`Download of ${path} failed: ${response.status}`);
     }
@@ -12,10 +13,9 @@ async function download(path: string): Promise<ArrayBuffer> {
 }
 
 async function upload(data: Blob): Promise<string> {
-    const response = await fetch("/blobs", {
+    const response = await send("/blobs", {
         method: "POST",
         body: data,
-        signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
         throw new Error(`Output upload failed: ${response.status}`);
