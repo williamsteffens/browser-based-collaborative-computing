@@ -1,0 +1,147 @@
+{
+    "config": {
+        "name": "browser-byte-inversion-smoke",
+        "execution": {
+            "backend": "local",
+            "docker": {
+                "build": true,
+                "broker_image": "bbcc-benchmark-broker:local",
+                "native_image": "bbcc-benchmark-provider:local",
+                "browser_images": {
+                    "chrome": "selenium/standalone-chrome:4.54.0-20261124",
+                    "firefox": "selenium/standalone-firefox:4.54.0-20261124",
+                    "edge": "selenium/standalone-edge:4.54.0-20261124"
+                },
+                "shm_size": "512m"
+            }
+        },
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker",
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            }
+        },
+        "providers": {
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "instances": [],
+            "kind": [
+                "browser"
+            ],
+            "transport": "http-polling",
+            "browsers": [
+                "chrome",
+                "firefox",
+                "edge"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "chrome_trace": false,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 1,
+            "warmup_seconds": 0.0,
+            "workers": [
+                1
+            ],
+            "concurrent_clients": [
+                1
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 2,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "byte-inversion-0pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "0"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/input.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/input.bin",
+                "work_units": 1048576.0,
+                "work_unit": "bytes"
+            },
+            {
+                "name": "byte-inversion-1pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/input.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/inverted.bin",
+                "work_units": 1048576.0,
+                "work_unit": "bytes"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 1.0,
+            "final_scrape_seconds": 0.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "ed46248bb4d2fe51f604fd7097f4057f122a9f1a",
+    "artifact_sha256": {
+        "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm": "f9b5024c23ddd97bc80f9117b406923b4d65cd2c78cd78a0fe44a20ea67ef25c",
+        "example-jobs/byte-inversion/rust/build/input.bin": "97ce1653a1c8bf680cf26df6e7f90245d800f6dec84e0900818069ab0f07b8a2",
+        "example-jobs/byte-inversion/rust/build/inverted.bin": "593bea47990c4c23a8b5b3145606fdefd89b17a061b353f4f2a477fee37c1c2a"
+    },
+    "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "dependencies": {
+        "PyYAML": "6.0.3",
+        "psutil": "7.2.2",
+        "websocket-client": "1.9.2",
+        "pydantic": "2.14.2",
+        "locust": "2.47.0",
+        "selenium": "4.52.0",
+        "prometheus-client": "0.26.0"
+    },
+    "started_at": 1796564078.9465933,
+    "status": "complete",
+    "browser_versions": {
+        "chrome-byte-inversion-0pass-1w-1c-r1": [
+            "158.0.8127.107"
+        ],
+        "firefox-byte-inversion-0pass-1w-1c-r1": [
+            "161.0.1"
+        ],
+        "edge-byte-inversion-0pass-1w-1c-r1": [
+            "158.0.4370.61"
+        ],
+        "chrome-byte-inversion-1pass-1w-1c-r1": [
+            "158.0.8127.107"
+        ],
+        "firefox-byte-inversion-1pass-1w-1c-r1": [
+            "161.0.1"
+        ],
+        "edge-byte-inversion-1pass-1w-1c-r1": [
+            "158.0.4370.61"
+        ]
+    },
+    "finished_at": 1796564188.9665642
+}
