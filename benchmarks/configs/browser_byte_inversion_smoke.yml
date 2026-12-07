@@ -1,0 +1,53 @@
+name: browser-byte-inversion-smoke
+
+experiment:
+    repetitions: 1
+    warmup_seconds: 0
+    workers: [1]
+    concurrent_clients: [1]
+    load_model: closed_loop
+    continue_on_job_failure: true
+    jobs_per_run: 2
+    job_timeout_seconds: 60
+    status_poll_interval_ms: 250
+
+broker:
+    url: http://127.0.0.1:42069
+    managed: true
+
+providers:
+    kind: [browser]
+    transport: http-polling
+    browsers: [chrome, firefox, edge]
+    headless: true
+
+tasks:
+    # Check pass-through and inversion, including byte-for-byte output.
+    - name:
+          - byte-inversion-0pass
+          - byte-inversion-1pass
+      module: "example-jobs/byte-inversion/rust/target/\
+          wasm32-wasip2/release/byte-inversion.wasm"
+      args:
+          - ["0"]
+          - ["1"]
+      stdin: example-jobs/byte-inversion/rust/build/input.bin
+      # The existing benchmark input is 1 MiB.
+      work_units: 1048576
+      work_unit: bytes
+      expected_stdout:
+          - example-jobs/byte-inversion/rust/build/input.bin
+          - example-jobs/byte-inversion/rust/build/inverted.bin
+
+measurement:
+    include_uploads: false
+    include_output_download: true
+
+monitoring:
+    host: 0.0.0.0
+    port: 9464
+    interval_seconds: 1
+    final_scrape_seconds: 0
+
+output:
+    directory: benchmark-results

@@ -38,7 +38,7 @@ tasks:
       work_unit: samples
       module: "example-jobs/monte-carlo/rust/target/wasm32-wasip2/\
           release/monte-carlo.wasm"
-      stdin: example-jobs/monte-carlo/rust/build/input-100000.txt
+      args: ["100000", "42"]
       expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000.txt
 
 monitoring:

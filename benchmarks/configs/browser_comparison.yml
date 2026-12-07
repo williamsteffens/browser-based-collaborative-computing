@@ -1,0 +1,84 @@
+name: browser-comparison-benchmark
+
+experiment:
+    repetitions: 5
+    warmup_seconds: 30
+    # Keep concurrency fixed to compare browsers at the same load.
+    workers: [1]
+    concurrent_clients: [1]
+    load_model: closed_loop
+    continue_on_job_failure: true
+    jobs_per_run: 5
+    job_timeout_seconds: 60
+    status_poll_interval_ms: 250
+
+broker:
+    url: http://127.0.0.1:42069
+    managed: true
+
+providers:
+    kind: [browser]
+    transport: http-polling
+    browsers: [chrome, firefox, edge]
+    headless: true
+
+tasks:
+    # Fixed payload; increase processing without changing transfer volume.
+    - name:
+          - byte-inversion-0pass
+          - byte-inversion-1pass
+          - byte-inversion-10pass
+          - byte-inversion-100pass
+      module: "example-jobs/byte-inversion/rust/target/\
+          wasm32-wasip2/release/byte-inversion.wasm"
+      args:
+          - ["0"]
+          - ["1"]
+          - ["10"]
+          - ["100"]
+      work_units: 1048576
+      work_unit: bytes
+      stdin: example-jobs/byte-inversion/rust/build/input.bin
+      expected_stdout:
+          - example-jobs/byte-inversion/rust/build/input.bin
+          - example-jobs/byte-inversion/rust/build/inverted.bin
+          - example-jobs/byte-inversion/rust/build/input.bin
+          - example-jobs/byte-inversion/rust/build/input.bin
+
+    # Fixed seed; increase samples while keeping input and output small.
+    - name:
+          - monte-carlo-100000samples
+          - monte-carlo-1000000samples
+          - monte-carlo-10000000samples
+          - monte-carlo-100000000samples
+      module: "example-jobs/monte-carlo/rust/target/\
+          wasm32-wasip2/release/monte-carlo.wasm"
+      args:
+          - ["100000", "42"]
+          - ["1000000", "42"]
+          - ["10000000", "42"]
+          - ["100000000", "42"]
+      work_units:
+          - 100000
+          - 1000000
+          - 10000000
+          - 100000000
+      work_unit: samples
+      expected_stdout:
+          - example-jobs/monte-carlo/rust/build/expected-100000.txt
+          - example-jobs/monte-carlo/rust/build/expected-1000000.txt
+          - example-jobs/monte-carlo/rust/build/expected-10000000.txt
+          - example-jobs/monte-carlo/rust/build/expected-100000000.txt
+
+measurement:
+    include_uploads: false
+    include_output_download: true
+
+monitoring:
+    host: 0.0.0.0
+    port: 9464
+    interval_seconds: 2
+    final_scrape_seconds: 6
+
+output:
+    directory: benchmark-results

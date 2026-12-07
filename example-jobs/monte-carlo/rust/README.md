@@ -1,15 +1,14 @@
 # Monte Carlo as a WASI Preview 2 command
 
-A dependency-free Rust job that reads `SAMPLES SEED` from stdin and estimates
-pi by sampling points in the unit square. The fraction inside the unit quarter
-circle, multiplied by four, estimates pi. Stdout contains the estimate with
+A dependency-free Rust job that takes `SAMPLES SEED` as command-line arguments
+and estimates pi by sampling points in the unit square. The fraction inside the
+unit quarter circle, multiplied by four, estimates pi. Stdout contains the estimate with
 12 decimal places and a newline. Errors and `--help` go to stderr; failures
 return a nonzero exit status.
 
 Samples must be in 1..1000000000, inclusive. The seed accepts any unsigned
-64-bit integer, including zero. Input is limited to 128 bytes, including
-whitespace. SplitMix64 supplies deterministic pseudorandom coordinates using
-53 bits per coordinate, without OS randomness. Identical input gives repeatable
+64-bit integer, including zero. SplitMix64 supplies deterministic pseudorandom
+coordinates using 53 bits per coordinate, without OS randomness. Identical input gives repeatable
 output for benchmark validation. This is a numerical sampling example, not a
 cryptographic random generator. Printed decimal places do not imply accuracy;
 sampling error typically decreases with the square root of the sample count.
@@ -25,8 +24,7 @@ From this directory:
 ```bash
 rustup target add wasm32-wasip2
 cargo build --target wasm32-wasip2 --release --locked
-echo '100000 42' | \
-    wasmtime run target/wasm32-wasip2/release/monte-carlo.wasm
+wasmtime run target/wasm32-wasip2/release/monte-carlo.wasm 100000 42
 ```
 
 Output:
@@ -39,7 +37,7 @@ The component uses standard WASI command streams and needs no filesystem access.
 Native execution:
 
 ```bash
-echo '100000 42' | cargo run --release --locked
+cargo run --release --locked -- 100000 42
 ```
 
 ## Submit a job
@@ -47,11 +45,10 @@ echo '100000 42' | cargo run --release --locked
 From the repository root, with the broker and a provider running:
 
 ```bash
-printf '100000 42\n' > /tmp/monte-carlo-input.txt
 module_dir=example-jobs/monte-carlo/rust/target/wasm32-wasip2/release
 python scripts/submit_wasi.py \
     --module "$module_dir/monte-carlo.wasm" \
-    --input /tmp/monte-carlo-input.txt
+    -- 100000 42
 ```
 
 The broker infers WASI Preview 2 from the component.
@@ -71,7 +68,7 @@ cargo build --target wasm32-wasip2 --release --locked
 cargo build --release --locked
 ```
 
-Generate the input files and reference outputs:
+Generate the reference outputs (stdin files are no longer needed):
 
 ```bash
 python3 - <<'PY'
@@ -81,10 +78,8 @@ import subprocess
 directory = Path("build")
 directory.mkdir(exist_ok=True)
 for samples in (100_000, 1_000_000, 10_000_000, 100_000_000):
-    data = f"{samples} 42\n".encode()
-    (directory / f"input-{samples}.txt").write_bytes(data)
     result = subprocess.run(
-        ["target/release/monte-carlo"], input=data,
+        ["target/release/monte-carlo", str(samples), "42"],
         capture_output=True, check=True,
     )
     (directory / f"expected-{samples}.txt").write_bytes(result.stdout)
@@ -112,7 +107,7 @@ MONTE_CARLO_WASM="$PWD/target/wasm32-wasip2/release/monte-carlo.wasm" \
 ```
 
 The last command requires Wasmtime and the component built above. Tests check
-reference random values, a repeatable estimate, seed bounds, input limits,
-and error streams.
+reference random values, a repeatable estimate, sample and seed bounds,
+argument validation, and error streams.
 
 [config]: ../../../benchmarks/configs/monte_carlo.yml

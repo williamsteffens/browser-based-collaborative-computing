@@ -23,35 +23,30 @@ providers:
 
 tasks:
     # Increase processing while keeping the seed and output size fixed.
-    # SAMPLES SEED are supplied through stdin, not args.
-    - name: monte-carlo-100000samples
-      work_units: 100000
-      work_unit: samples
-      module: &monte_carlo "example-jobs/monte-carlo/rust/target/\
+    # SAMPLES SEED are supplied through command-line arguments.
+    - name:
+          - monte-carlo-100000samples
+          - monte-carlo-1000000samples
+          - monte-carlo-10000000samples
+          - monte-carlo-100000000samples
+      module: "example-jobs/monte-carlo/rust/target/\
           wasm32-wasip2/release/monte-carlo.wasm"
-      stdin: example-jobs/monte-carlo/rust/build/input-100000.txt
-      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000.txt
-
-    - name: monte-carlo-1000000samples
-      work_units: 1000000
+      args:
+          - ["100000", "42"]
+          - ["1000000", "42"]
+          - ["10000000", "42"]
+          - ["100000000", "42"]
+      work_units:
+          - 100000
+          - 1000000
+          - 10000000
+          - 100000000
       work_unit: samples
-      module: *monte_carlo
-      stdin: example-jobs/monte-carlo/rust/build/input-1000000.txt
-      expected_stdout: example-jobs/monte-carlo/rust/build/expected-1000000.txt
-
-    - name: monte-carlo-10000000samples
-      work_units: 10000000
-      work_unit: samples
-      module: *monte_carlo
-      stdin: example-jobs/monte-carlo/rust/build/input-10000000.txt
-      expected_stdout: example-jobs/monte-carlo/rust/build/expected-10000000.txt
-
-    - name: monte-carlo-100000000samples
-      work_units: 100000000
-      work_unit: samples
-      module: *monte_carlo
-      stdin: example-jobs/monte-carlo/rust/build/input-100000000.txt
-      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000000.txt
+      expected_stdout:
+          - example-jobs/monte-carlo/rust/build/expected-100000.txt
+          - example-jobs/monte-carlo/rust/build/expected-1000000.txt
+          - example-jobs/monte-carlo/rust/build/expected-10000000.txt
+          - example-jobs/monte-carlo/rust/build/expected-100000000.txt
 
 measurement:
     include_uploads: false

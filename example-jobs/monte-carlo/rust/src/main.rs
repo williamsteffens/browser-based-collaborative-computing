@@ -3,7 +3,7 @@
 use std::{
     env,
     error::Error,
-    io::{self, Read, Write},
+    io::{self, Write},
     process::ExitCode,
 };
 
@@ -18,27 +18,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    if let Some(argument) = env::args().nth(1) {
-        if argument == "--help" {
-            eprintln!("Usage: echo '1000000 42' | monte-carlo");
-            eprintln!("Stdin: SAMPLES SEED (unsigned integers).");
-            eprintln!("Samples: 1..1000000000; seed: any u64, including zero.");
-            eprintln!("Stdout: pi estimate with 12 decimal places.");
-            return Ok(());
-        }
-        return Err(format!("Unknown argument: {argument}").into());
+    let mut arguments = env::args().skip(1);
+    let first = arguments.next();
+    if first.as_deref() == Some("--help") {
+        eprintln!("Usage: monte-carlo SAMPLES SEED");
+        eprintln!("Samples: 1..1000000000; seed: any u64, including zero.");
+        eprintln!("Stdout: pi estimate with 12 decimal places.");
+        return Ok(());
     }
 
-    let mut input = String::new();
-    io::stdin().lock().take(129).read_to_string(&mut input)?;
-    if input.len() > 128 {
-        return Err("Input exceeds the 128-byte limit".into());
-    }
-    let mut values = input.split_whitespace();
-    let samples: u64 = values.next().ok_or("Expected samples")?.parse()?;
-    let mut seed: u64 = values.next().ok_or("Expected seed")?.parse()?;
-    if values.next().is_some() {
-        return Err("Expected exactly two integers".into());
+    let samples: u64 = first.ok_or("Expected samples")?.parse()?;
+    let mut seed: u64 = arguments.next().ok_or("Expected seed")?.parse()?;
+    if arguments.next().is_some() {
+        return Err("Expected exactly two arguments: SAMPLES SEED".into());
     }
     if !(1..=1_000_000_000).contains(&samples) {
         return Err("Samples must be in 1..1000000000".into());

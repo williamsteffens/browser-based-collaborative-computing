@@ -24,11 +24,18 @@ providers:
 tasks:
   # Fixed payload; vary processing work without changing transfer volume.
   # Zero is a pass-through baseline; one pass is the data-intensive case.
-  - name: [byte-inversion-0pass, byte-inversion-1pass,
-           byte-inversion-10pass, byte-inversion-100pass]
+  - name:
+        - byte-inversion-0pass
+        - byte-inversion-1pass
+        - byte-inversion-10pass
+        - byte-inversion-100pass
     module: "example-jobs/byte-inversion/rust/target/\
       wasm32-wasip2/release/byte-inversion.wasm"
-    args: [["0"], ["1"], ["10"], ["100"]]
+    args:
+        - ["0"]
+        - ["1"]
+        - ["10"]
+        - ["100"]
     stdin: example-jobs/byte-inversion/rust/build/input.bin
     expected_stdout:
       - example-jobs/byte-inversion/rust/build/input.bin

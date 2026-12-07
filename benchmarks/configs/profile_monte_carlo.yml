@@ -22,16 +22,21 @@ providers:
     chrome_trace: true
 
 tasks:
-    - name: monte-carlo-100000samples
-      module: &monte_carlo "example-jobs/monte-carlo/rust/target/\
+    - name:
+          - monte-carlo-100000samples
+          - monte-carlo-100000000samples
+      module: "example-jobs/monte-carlo/rust/target/\
           wasm32-wasip2/release/monte-carlo.wasm"
-      stdin: example-jobs/monte-carlo/rust/build/input-100000.txt
-      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000.txt
-
-    - name: monte-carlo-100000000samples
-      module: *monte_carlo
-      stdin: example-jobs/monte-carlo/rust/build/input-100000000.txt
-      expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000000.txt
+      args:
+          - ["100000", "42"]
+          - ["100000000", "42"]
+      work_units:
+          - 100000
+          - 100000000
+      work_unit: samples
+      expected_stdout:
+          - example-jobs/monte-carlo/rust/build/expected-100000.txt
+          - example-jobs/monte-carlo/rust/build/expected-100000000.txt
 
 measurement:
     include_uploads: false
