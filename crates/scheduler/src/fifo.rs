@@ -3,20 +3,17 @@ use std::{
     time::Duration,
 };
 
-#[path = "interface.rs"]
-mod interface;
-pub use interface::{
-    FailureDisposition, ReapedWork, ResultMapping, ScheduleEntry,
-    WorkerEstimate, WorkflowDependency, WorkflowTask,
+use crate::interface::{
+    FailureDisposition, ReapedWork, ScheduleEntry, WorkerExecutionEstimate,
+    WorkflowDependency, WorkflowTask,
 };
 
 use protocol::{Capabilities, WorkUnit};
 use uuid::Uuid;
 
-mod shared;
-use shared::{
-    SchedulerState, TaskDependency, WorkflowDependencyInfo,
-    WorkflowTaskInfo, WorkflowValidationErrors, validate_workflow,
+use crate::shared::{
+    SchedulerState, TaskDependency, WorkflowDependencyInfo, WorkflowTaskInfo,
+    WorkflowValidationErrors, validate_workflow,
 };
 
 pub const DEFAULT_LEASE: Duration = Duration::from_secs(30);
@@ -53,7 +50,7 @@ impl Scheduler {
     pub fn submit_work(
         &mut self,
         work: WorkUnit,
-        _estimates: Vec<WorkerEstimate>,
+        _estimates: Vec<WorkerExecutionEstimate>,
     ) -> Result<(), &'static str> {
         self.submit(work);
         Ok(())
@@ -84,10 +81,11 @@ impl Scheduler {
                 from: &dependency.from,
                 to: &dependency.to,
                 communication_cost: dependency.communication_cost,
-                result_mapping: dependency
-                    .result_mapping
-                    .as_ref()
-                    .map(|mapping| (mapping.source.as_str(), mapping.target.as_str())),
+                result_mapping: dependency.result_mapping.as_ref().map(
+                    |mapping| {
+                        (mapping.source.as_str(), mapping.target.as_str())
+                    },
+                ),
             })
             .collect();
         let validated = validate_workflow(
