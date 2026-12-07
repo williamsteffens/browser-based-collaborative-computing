@@ -287,19 +287,21 @@ class Experiment(Settings):
                     "task name and args must be nonempty arrays of equal "
                     "length, with one argument array per name"
                 )
-            expected = task.get("expected_stdout")
-            if isinstance(expected, list) and len(expected) != len(names):
-                raise ValueError(
-                    "task expected_stdout and name arrays must have "
-                    "equal length"
-                )
+            paired = {
+                field: task[field]
+                for field in ("expected_stdout", "work_units")
+                if isinstance(task.get(field), list)
+            }
+            for field, values in paired.items():
+                if len(values) != len(names):
+                    raise ValueError(
+                        f"task {field} and name arrays must have equal length"
+                    )
             for index, name in enumerate(names):
                 expanded.append({
                     **task, "name": name, "args": args[index],
-                    "expected_stdout": (
-                        expected[index] if isinstance(expected, list)
-                        else expected
-                    ),
+                    **{field: values[index]
+                       for field, values in paired.items()},
                 })
         return expanded
 

@@ -73,6 +73,8 @@ tasks:
     - name: [primes-1k, primes-10k, primes-100k, primes-1m]
       module: example-jobs/primes/c++/primes.wasm
       args: [["1000"], ["10000"], ["100000"], ["1000000"]]
+      work_units: [1000, 10000, 100000, 1000000]
+      work_unit: candidates
       expected_stdout:
         - example-jobs/primes/c++/expected/1000.txt
         - example-jobs/primes/c++/expected/10000.txt
@@ -82,8 +84,10 @@ tasks:
 
 Names and argument arrays pair by position and must have the same nonzero
 length. Each inner argument array contains all arguments for that task.
-`expected_stdout` can be an array of the same length, paired by position,
-or a single file shared by every task. Other fields are shared. Grouped
+`expected_stdout` and `work_units` can be arrays of the same length, paired
+by position, or scalar values shared by every task. `work_units` defaults to
+one when omitted; `work_unit` is a shared label and defaults to `jobs`.
+Other fields are shared. Grouped
 entries can be mixed with existing entries using a single name and a flat
 argument array. Expanded task names must still be unique.
 
@@ -373,7 +377,7 @@ tasks:
     - name: monte-carlo-100000samples
       work_units: 100000
       work_unit: samples
-      # module, stdin, expected_stdout as in e1_monte_carlo.yml
+      # module, args, expected_stdout as in e1_monte_carlo.yml
 ```
 
 Only successful stdout validation earns work. Each job is counted once;

@@ -79,6 +79,31 @@ class ConfigTests(unittest.TestCase):
             Experiment.model_validate(config.model_dump()), config,
         )
 
+    def test_grouped_work_units(self):
+        for work_units, expected in (
+            ([1000, 10000], [1000, 10000]),
+            (1000, [1000, 1000]),
+        ):
+            with self.subTest(work_units=work_units):
+                data = configuration()
+                data["tasks"][0].update(
+                    name=["small", "large"],
+                    args=[["1000"], ["10000"]],
+                    work_units=work_units,
+                    work_unit="samples",
+                )
+                config = Experiment.model_validate(data)
+                self.assertEqual(
+                    [task.work_units for task in config.tasks], expected,
+                )
+                self.assertEqual(
+                    [task.work_unit for task in config.tasks],
+                    ["samples", "samples"],
+                )
+                self.assertEqual(
+                    Experiment.model_validate(config.model_dump()), config,
+                )
+
     def test_invalid_grouped_tasks(self):
         for overrides in (
             {"name": [], "args": []},
@@ -88,6 +113,13 @@ class ConfigTests(unittest.TestCase):
             {"args": [[1000], [10000]]},
             {"expected_stdout": []},
             {"expected_stdout": ["missing.txt", "missing.txt"]},
+            {"work_units": []},
+            {"work_units": [1000]},
+            {"work_units": [1000, 10000, 100000]},
+            {"work_units": [0, 10000]},
+            {"work_units": [1000, -1]},
+            {"work_units": [1000, "invalid"]},
+            {"work_units": [1000, float("inf")]},
             {"name": ["duplicate", "duplicate"]},
             {"name": ["invalid name", "valid"]},
         ):

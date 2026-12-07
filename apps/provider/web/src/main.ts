@@ -35,9 +35,11 @@ async function request(path: string, body?: unknown): Promise<Response> {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(10_000),
     });
+    
     if (!response.ok) {
         throw new HttpError(response.status, await response.text());
     }
+
     return response;
 }
 

@@ -7,8 +7,10 @@ self.onmessage = async (event: MessageEvent<{
     let outcome: Outcome;
     let computation_seconds: number | null = null;
     const phase_timings: PhaseTimings = {
-        startup_seconds: 0, download_seconds: 0,
-        setup_seconds: 0, output_upload_seconds: 0,
+        startup_seconds: 0,
+        download_seconds: 0,
+        setup_seconds: 0, 
+        output_upload_seconds: 0,
     };
     const record_time = (seconds: number) => {
         computation_seconds = seconds;
