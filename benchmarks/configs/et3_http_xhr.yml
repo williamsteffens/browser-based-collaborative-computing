@@ -25,13 +25,14 @@ providers:
   headless: true
 
 tasks:
-  # Fixed payload; vary processing work without changing transfer volume.
-  # Zero is a pass-through baseline; one pass is the data-intensive case.
+  # Fixed workload (0/1/10/100 inversion passes) over three 1 MiB payloads
+  # with different compressibility: random (~1x), text (~3x), zeros (~1000x).
+  # Generate them as described in example-jobs/byte-inversion/rust/README.md.
   - name:
-        - byte-inversion-0pass
-        - byte-inversion-1pass
-        - byte-inversion-10pass
-        - byte-inversion-100pass
+        - byte-inversion-random-0pass
+        - byte-inversion-random-1pass
+        - byte-inversion-random-10pass
+        - byte-inversion-random-100pass
     module: "example-jobs/byte-inversion/rust/target/\
       wasm32-wasip2/release/byte-inversion.wasm"
     args:
@@ -45,6 +46,42 @@ tasks:
       - example-jobs/byte-inversion/rust/build/inverted.bin
       - example-jobs/byte-inversion/rust/build/input.bin
       - example-jobs/byte-inversion/rust/build/input.bin
+  - name:
+        - byte-inversion-text-0pass
+        - byte-inversion-text-1pass
+        - byte-inversion-text-10pass
+        - byte-inversion-text-100pass
+    module: "example-jobs/byte-inversion/rust/target/\
+      wasm32-wasip2/release/byte-inversion.wasm"
+    args:
+        - ["0"]
+        - ["1"]
+        - ["10"]
+        - ["100"]
+    stdin: example-jobs/byte-inversion/rust/build/text.bin
+    expected_stdout:
+      - example-jobs/byte-inversion/rust/build/text.bin
+      - example-jobs/byte-inversion/rust/build/text-inverted.bin
+      - example-jobs/byte-inversion/rust/build/text.bin
+      - example-jobs/byte-inversion/rust/build/text.bin
+  - name:
+        - byte-inversion-zeros-0pass
+        - byte-inversion-zeros-1pass
+        - byte-inversion-zeros-10pass
+        - byte-inversion-zeros-100pass
+    module: "example-jobs/byte-inversion/rust/target/\
+      wasm32-wasip2/release/byte-inversion.wasm"
+    args:
+        - ["0"]
+        - ["1"]
+        - ["10"]
+        - ["100"]
+    stdin: example-jobs/byte-inversion/rust/build/zeros.bin
+    expected_stdout:
+      - example-jobs/byte-inversion/rust/build/zeros.bin
+      - example-jobs/byte-inversion/rust/build/zeros-inverted.bin
+      - example-jobs/byte-inversion/rust/build/zeros.bin
+      - example-jobs/byte-inversion/rust/build/zeros.bin
 
 measurement:
   include_uploads: false

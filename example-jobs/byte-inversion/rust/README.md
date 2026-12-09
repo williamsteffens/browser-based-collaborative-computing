@@ -44,19 +44,48 @@ cargo run --release --locked -- 1 < input.bin > output.bin
 
 ## Generate reproducible benchmark data
 
-From this directory, generate a 1 MiB input and the expected output for odd
-counts. Even counts can use `input.bin` itself as the expected output:
+From this directory, generate three 1 MiB inputs with different
+compressibility, and the expected output of each for odd pass counts. Even
+counts use the input itself as the expected output:
+
+| Input | Content | gzip ratio |
+|---|---|---|
+| `input.bin` | random bytes | ~1 (incompressible) |
+| `text.bin` | random words from a fixed vocabulary | ~3 |
+| `zeros.bin` | zero bytes | ~1000 |
 
 ```bash
 python3 - <<'PY'
 from pathlib import Path
 import random
 
+SIZE = 1024 * 1024
+WORDS = """the of and to in is that for it as was with be by on not he this are
+or his from at which but have an they you were her she there would their we
+him been has when who will more no if out so said what up its about into than
+them can only other new some could time these two may then do first any my now
+such like our over man me even most made after also did many before must
+through back years where much your way well down should because each just those
+people how too little state good very make world still own see men work long
+get here between both life being under never day same another know while last
+might us great old year off come since against go came right used take three
+data value result provider broker module blob job task worker queue network
+""".split()
+
 directory = Path("build")
 directory.mkdir(exist_ok=True)
-data = random.Random(42).randbytes(1024 * 1024)
-(directory / "input.bin").write_bytes(data)
-(directory / "inverted.bin").write_bytes(bytes(255 - byte for byte in data))
+rng = random.Random(42)
+inputs = {
+    "input": rng.randbytes(SIZE),
+    "text": " ".join(rng.choice(WORDS) for _ in range(SIZE // 3))
+        .encode()[:SIZE],
+    "zeros": bytes(SIZE),
+}
+for name, data in inputs.items():
+    assert len(data) == SIZE
+    (directory / f"{name}.bin").write_bytes(data)
+    inverted = "inverted" if name == "input" else f"{name}-inverted"
+    (directory / f"{inverted}.bin").write_bytes(bytes(255 - b for b in data))
 PY
 ```
 
