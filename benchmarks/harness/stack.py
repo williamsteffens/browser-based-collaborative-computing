@@ -85,6 +85,7 @@ class Stack:
                     str(ROOT / config.broker.binary), "start",
                     "--host", config.broker.bind_host, "--port", str(url.port),
                     "--transport", config.providers.transport,
+                    "--compression", config.broker.compression,
                 ], "broker")
                 self.resource_monitor.add(
                     "broker", [psutil.Process(broker.pid)], role="broker",
@@ -158,6 +159,7 @@ class Stack:
                 self.resource_monitor.add(name, roots)
             query = urlencode({
                 "autostart": "1", "name": name,
+                "http": self.config.providers.http_client,
             })
             base = settings.broker_url or self.config.broker.url
             browser.set_page_load_timeout(45)

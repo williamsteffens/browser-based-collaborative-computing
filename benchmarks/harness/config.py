@@ -73,6 +73,8 @@ class Broker(Settings):
     bind_host: str = "127.0.0.1"
     binary: str = "target/release/broker"
     resources: Resources = Field(default_factory=Resources)
+    # gzip compresses module and blob downloads served by the broker.
+    compression: Literal["none", "gzip"] = "none"
     # need to support multiple schedulers in the future, but for now we only support FIFO
     # its currently not set by the cli so need for the next line
     # scheduler: Literal["fifo", "fair"] = "fifo"
@@ -101,6 +103,8 @@ class Providers(Settings):
         default_factory=lambda: ["browser"], min_length=1,
     )
     transport: Literal["http-polling"] = "http-polling"
+    # HTTP API used by browser providers; native providers ignore it.
+    http_client: Literal["fetch", "xhr"] = "fetch"
     browsers: list[Literal["chrome", "chromium", "firefox", "edge"]] = Field(
         default_factory=lambda: ["chrome"], min_length=1,
     )

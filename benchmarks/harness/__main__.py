@@ -18,7 +18,8 @@ from .client import get_json, prepare, request
 from .config import ROOT, load_config
 from .metrics import Metrics, consume
 from .results import (
-    read_samples, summarize, summarize_system, write_summary,
+    read_samples, summarize, summarize_system, summarize_traffic,
+    write_summary,
 )
 from .stack import Stack
 
@@ -47,6 +48,14 @@ def shutdown_signals():
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
+
+
+def read_traffic(base):
+    """Broker byte counters, or None for a broker without /traffic."""
+    try:
+        return get_json(base, "/traffic")
+    except Exception:
+        return None
 
 
 def phase(
@@ -287,6 +296,7 @@ def execute(config):
                         )
                     
                     # Measured phase
+                    traffic_before = read_traffic(config.broker.url)
                     stack.start_traces()
                     try:
                         samples = phase(
@@ -297,6 +307,7 @@ def execute(config):
                         )
                     finally:
                         stack.stop_traces()
+                    traffic_after = read_traffic(config.broker.url)
                     stats = json.loads(
                         (run_directory / "measured-locust.json").read_text()
                     )
@@ -313,6 +324,7 @@ def execute(config):
                         **summarize_system(read_samples(
                             run_directory / "measured-system.jsonl",
                         )),
+                        **summarize_traffic(traffic_before, traffic_after),
                     }
                     
                     write_summary(directory / "summary.csv", summary)

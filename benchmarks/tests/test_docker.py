@@ -222,7 +222,7 @@ class DockerLifecycleTests(unittest.TestCase):
                     self.assertEqual(calls[0].args[0], "sha256:broker")
                     remote.return_value.get.assert_called_once_with(
                         "http://broker:42069/provider/?"
-                        "autostart=1&name=chrome-large"
+                        "autostart=1&name=chrome-large&http=fetch"
                     )
                 remote.return_value.quit.assert_called_once()
             for current in created:

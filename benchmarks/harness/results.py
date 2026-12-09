@@ -119,6 +119,25 @@ def summarize(samples, duration):
     }
 
 
+TRAFFIC_KINDS = ("control", "module", "blob")
+
+
+def summarize_traffic(before, after):
+    """Broker body bytes (compressed size when enabled) during a phase.
+
+    Values are None when the broker has no /traffic endpoint.
+    """
+    summary = {}
+    for kind in TRAFFIC_KINDS:
+        for direction in ("received", "sent"):
+            key = f"{direction}_bytes"
+            summary[f"broker_{kind}_{key}"] = (
+                after[kind][key] - before[kind][key]
+                if before is not None and after is not None else None
+            )
+    return summary
+
+
 def write_summary(path, summary):
     with path.open("a", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=list(summary))

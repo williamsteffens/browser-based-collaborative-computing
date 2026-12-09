@@ -307,7 +307,8 @@ class DockerStack(Stack):
                 "broker", "broker", self.config.broker.resources,
                 ports={"42069/tcp": ("127.0.0.1", url.port)},
                 command=["start", "--host", "0.0.0.0", "--port", "42069",
-                         "--transport", self.config.providers.transport],
+                         "--transport", self.config.providers.transport,
+                         "--compression", self.config.broker.compression],
             )
             self.wait(lambda: request(base, "/health") == b"ok")
             if get_json(base, "/providers/status"):
@@ -376,7 +377,10 @@ class DockerStack(Stack):
         self.resources.callback(self.cleanup, provider.name, browser.quit)
         self.browsers.append(browser)
         browser.set_page_load_timeout(45)
-        query = urlencode({"autostart": "1", "name": provider.name})
+        query = urlencode({
+            "autostart": "1", "name": provider.name,
+            "http": self.config.providers.http_client,
+        })
         browser.get(f"http://broker:42069/provider/?{query}")
         WebDriverWait(browser, 45).until(lambda driver: (
             driver.execute_script(
