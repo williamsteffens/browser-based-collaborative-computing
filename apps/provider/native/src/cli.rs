@@ -13,4 +13,7 @@ pub struct Cli {
     pub poll_interval_ms: NonZeroU64,
     #[arg(long, value_enum, default_value = "cpu")]
     pub runtime: RuntimeKind,
+    /// Keep up to 16 downloaded modules instead of downloading per job.
+    #[arg(long)]
+    pub module_cache: bool,
 }

@@ -39,13 +39,20 @@ export async function execute_command(
     work: WorkUnit, worker_id: string,
     record_time: (seconds: number) => void,
     timings: PhaseTimings,
+    cached_module?: Uint8Array,
+    downloaded_module?: (bytes: Uint8Array) => void,
 ): Promise<Outcome> {
     const execution = work.execution;
     if (execution.kind !== "wasi_command") throw new Error("Expected command");
     const download_started = performance.now();
-    const bytes = await download(
-        `/modules/${encodeURIComponent(execution.module_hash)}`, 16 * 1024 ** 2,
-    );
+    let bytes = cached_module;
+    if (!bytes) {
+        bytes = await download(
+            `/modules/${encodeURIComponent(execution.module_hash)}`,
+            16 * 1024 ** 2,
+        );
+        downloaded_module?.(bytes);
+    }
     const input = execution.stdin ? await download(
         `/blobs/${encodeURIComponent(execution.stdin.blob_id)}`,
         execution.stdin.size,

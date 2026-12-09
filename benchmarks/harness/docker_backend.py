@@ -321,7 +321,10 @@ class DockerStack(Stack):
                         provider.name, "native", provider.resources,
                         command=["--broker", "http://broker:42069",
                                  "--transport",
-                                 self.config.providers.transport],
+                                 self.config.providers.transport,
+                                 *(["--module-cache"]
+                                   if self.config.providers.module_cache
+                                   else [])],
                     )
                 else:
                     self.start_container_browser(provider)
@@ -380,6 +383,7 @@ class DockerStack(Stack):
         query = urlencode({
             "autostart": "1", "name": provider.name,
             "http": self.config.providers.http_client,
+            "cache": int(self.config.providers.module_cache),
         })
         browser.get(f"http://broker:42069/provider/?{query}")
         WebDriverWait(browser, 45).until(lambda driver: (

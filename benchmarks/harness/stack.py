@@ -101,6 +101,8 @@ class Stack:
                         str(ROOT / config.providers.binary),
                         "--broker", base,
                         "--transport", config.providers.transport,
+                        *(["--module-cache"]
+                          if config.providers.module_cache else []),
                     ], f"provider-{index + 1}")
                     self.resource_monitor.add(
                         f"provider-{index + 1}", [psutil.Process(process.pid)],
@@ -160,6 +162,7 @@ class Stack:
             query = urlencode({
                 "autostart": "1", "name": name,
                 "http": self.config.providers.http_client,
+                "cache": int(self.config.providers.module_cache),
             })
             base = settings.broker_url or self.config.broker.url
             browser.set_page_load_timeout(45)

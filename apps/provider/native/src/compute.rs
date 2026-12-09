@@ -1,3 +1,4 @@
+use crate::module_cache::ModuleCache;
 use anyhow::Context;
 use protocol::{Execution, Outcome, PhaseTimings, WorkUnit};
 use runtime::ComputeRuntime;
@@ -10,6 +11,7 @@ pub async fn execute(
     broker: &dyn ProviderTransport,
     work: &WorkUnit,
     worker_id: Uuid,
+    modules: &mut ModuleCache,
     computation_seconds: &mut Option<f64>,
     phase_timings: &mut PhaseTimings,
 ) -> anyhow::Result<Outcome> {
@@ -33,7 +35,11 @@ pub async fn execute(
             wasi_version,
         } => {
             let download_started = Instant::now();
-            let bytes = broker.fetch_module(module_hash).await?;
+            let bytes = modules
+                .get_or_fetch(module_hash, async || {
+                    broker.fetch_module(module_hash).await
+                })
+                .await?;
             let input = match stdin {
                 Some(blob) => broker.fetch_blob(blob).await?,
                 None => Vec::new(),
@@ -119,6 +125,7 @@ mod tests {
             broker().as_ref(),
             &work,
             Uuid::new_v4(),
+            &mut ModuleCache::new(0),
             &mut None,
             &mut PhaseTimings::default(),
         )
@@ -137,6 +144,7 @@ mod tests {
             broker().as_ref(),
             &work,
             Uuid::new_v4(),
+            &mut ModuleCache::new(0),
             &mut None,
             &mut PhaseTimings::default(),
         )

@@ -105,6 +105,9 @@ class Providers(Settings):
     transport: Literal["http-polling"] = "http-polling"
     # HTTP API used by browser providers; native providers ignore it.
     http_client: Literal["fetch", "xhr"] = "fetch"
+    # Providers keep downloaded modules between jobs. Off by default so runs
+    # stay comparable with results measured without caching.
+    module_cache: bool = False
     browsers: list[Literal["chrome", "chromium", "firefox", "edge"]] = Field(
         default_factory=lambda: ["chrome"], min_length=1,
     )

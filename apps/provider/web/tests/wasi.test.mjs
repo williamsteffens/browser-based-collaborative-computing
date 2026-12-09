@@ -20,6 +20,23 @@ async function sourceModule(name) {
 const { Wasi, Exit, WASI_MODULE } = await sourceModule("wasi");
 const { resolve_worker_id } = await sourceModule("identity");
 const { is_command_failure } = await sourceModule("command-result");
+const { ModuleCache } = await sourceModule("module-cache");
+
+test("module cache reuses modules, evicts the oldest and can be disabled", () => {
+    const cache = new ModuleCache(2);
+    const [a, b, c] = [1, 2, 3].map((byte) => new Uint8Array([byte]));
+    cache.set("a", a);
+    cache.set("b", b);
+    assert.equal(cache.get("a"), a);
+    cache.set("c", c);
+    assert.equal(cache.get("a"), undefined);
+    assert.equal(cache.get("b"), b);
+    assert.equal(cache.get("c"), c);
+    const disabled = new ModuleCache(0);
+    disabled.set("a", a);
+    assert.equal(disabled.enabled, false);
+    assert.equal(disabled.get("a"), undefined);
+});
 
 test("Preview 2 unit command errors are exits, while traps remain errors", () => {
     const failure = new Error("undefined (see error.payload)");

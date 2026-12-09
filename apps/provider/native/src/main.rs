@@ -1,5 +1,6 @@
 mod cli;
 mod compute;
+mod module_cache;
 mod wasi_engine;
 
 use clap::Parser;
@@ -59,6 +60,9 @@ async fn main() -> anyhow::Result<()> {
         tokio::time::sleep(delay).await;
     }
 
+    let mut modules =
+        module_cache::ModuleCache::new(if cli.module_cache { 16 } else { 0 });
+
     // Retain completed output across submission failures to avoid recomputing.
     let mut pending = None;
 
@@ -92,6 +96,7 @@ async fn main() -> anyhow::Result<()> {
                         broker.as_ref(),
                         &work,
                         registration.worker_id,
+                        &mut modules,
                         &mut computation_seconds,
                         &mut phase_timings,
                     );

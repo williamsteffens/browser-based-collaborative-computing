@@ -1,6 +1,7 @@
 import "./style.css";
 import { resolve_worker_id } from "./identity";
 import { http_client, send } from "./http";
+import { ModuleCache } from "./module-cache";
 import { successful } from "./protocol";
 import type { WorkResult, WorkUnit, Outcome } from "./protocol";
 
@@ -18,6 +19,10 @@ let active = false;
 let completed = 0;
 let failed = 0;
 let worker: Worker | undefined;
+// Off by default so benchmarks download the module for every job.
+const modules = new ModuleCache(
+    new URLSearchParams(location.search).get("cache") === "1" ? 16 : 0,
+);
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, poll_ms));
 
@@ -95,9 +100,17 @@ function execute(work: WorkUnit): Promise<WorkResult> {
         worker!.onmessage = (event) => {
             if (event.data.kind === "ready") {
                 startup_seconds = (performance.now() - startup_started) / 1000;
-                worker!.postMessage({ work, worker_id });
+                const hash = work.execution.kind === "wasi_command"
+                    ? work.execution.module_hash : undefined;
+                worker!.postMessage({
+                    work, worker_id, cache: modules.enabled,
+                    module: hash ? modules.get(hash) : undefined,
+                });
             } else {
-                const output = event.data;
+                const { module, ...output } = event.data;
+                if (module && work.execution.kind === "wasi_command") {
+                    modules.set(work.execution.module_hash, module);
+                }
                 if (output.phase_timings) {
                     output.phase_timings.startup_seconds = startup_seconds;
                 }
