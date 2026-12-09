@@ -15,6 +15,7 @@ use uuid::Uuid;
 pub struct AppState {
     pub(crate) inner: Arc<RwLock<BrokerState>>,
     pub(crate) storage: Storage,
+    pub(crate) traffic: crate::traffic::Traffic,
 }
 
 impl AppState {
@@ -36,6 +37,7 @@ impl AppState {
         Ok(Self {
             inner: Arc::new(RwLock::new(broker)),
             storage: Storage::Postgres(database),
+            traffic: Default::default(),
         })
     }
 

@@ -1,13 +1,26 @@
-use crate::{controllers, state::AppState};
+use crate::{controllers, state::AppState, traffic};
 use anyhow::Context;
 use axum::{
     Router,
     extract::Request,
+    http::{Extensions, HeaderMap, StatusCode, Version, header},
     middleware::{self, Next},
     response::Response,
 };
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
+use tower_http::compression::{
+    CompressionLayer,
+    predicate::{DefaultPredicate, Predicate},
+};
+
+/// Response compression for module and blob downloads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Compression {
+    #[default]
+    None,
+    Gzip,
+}
 
 /// Compose HTTP controllers around one shared broker state.
 /// Exposes the broker API and serves the provider web interface.
@@ -18,6 +31,14 @@ pub fn router(state: AppState) -> Router {
 pub fn router_for_transport(
     state: AppState,
     kind: transport::TransportKind,
+) -> Router {
+    router_with(state, kind, Compression::None)
+}
+
+pub fn router_with(
+    state: AppState,
+    kind: transport::TransportKind,
+    compression: Compression,
 ) -> Router {
     let web_root = std::env::var_os("BROKER_PROVIDER_ROOT")
         .map(std::path::PathBuf::from)
@@ -38,6 +59,17 @@ pub fn router_for_transport(
         ),
     };
 
+    // Only binary payloads (modules, blobs, outputs) are compressed, and
+    // only for clients that send Accept-Encoding: gzip. Added before the
+    // provider web interface so its assets are never compressed.
+    let api = match compression {
+        Compression::None => api,
+        Compression::Gzip => api.layer(
+            CompressionLayer::new()
+                .compress_when(DefaultPredicate::new().and(binary_payload)),
+        ),
+    };
+
     api.route(
         "/transports",
         axum::routing::get(move || {
@@ -45,9 +77,26 @@ pub fn router_for_transport(
             async move { axum::Json(transport::TransportInfo { supported }) }
         }),
     )
+    .route("/traffic", axum::routing::get(traffic::report))
     .nest_service("/provider", tower_http::services::ServeDir::new(web_root))
-    .with_state(state)
+    .with_state(state.clone())
+    // Outside the compression layer, so it counts compressed bytes.
+    .layer(middleware::from_fn_with_state(state, traffic::count))
     .layer(middleware::from_fn(log_request))
+}
+
+fn binary_payload(
+    _status: StatusCode,
+    _version: Version,
+    headers: &HeaderMap,
+    _extensions: &Extensions,
+) -> bool {
+    matches!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/octet-stream" | "application/wasm")
+    )
 }
 
 async fn log_request(request: Request, next: Next) -> Response {
@@ -72,6 +121,7 @@ pub async fn run(
     address: SocketAddr,
     state: AppState,
     kind: transport::TransportKind,
+    compression: Compression,
 ) -> anyhow::Result<()> {
     tracing::debug!(%address, "binding HTTP listener");
     let listener = TcpListener::bind(address)
@@ -81,6 +131,7 @@ pub async fn run(
     tracing::info!(
         address = %listener.local_addr()?,
         transport = %kind,
+        ?compression,
         "broker listening"
     );
 
@@ -100,7 +151,7 @@ pub async fn run(
     });
 
     let server_result =
-        axum::serve(listener, router_for_transport(state, kind))
+        axum::serve(listener, router_with(state, kind, compression))
             .with_graceful_shutdown(shutdown_signal())
             .await
             .context("broker server failed");

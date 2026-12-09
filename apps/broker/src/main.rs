@@ -8,17 +8,19 @@ use std::io::{self, IsTerminal};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let (host, port, transport, level) = match cli.command {
+    let (host, port, transport, compression, level) = match cli.command {
         Command::Start {
             host,
             port,
             transport,
-        } => (host, port, transport, tracing::Level::INFO),
+            compression,
+        } => (host, port, transport, compression, tracing::Level::INFO),
         Command::Debug {
             host,
             port,
             transport,
-        } => (host, port, transport, tracing::Level::DEBUG),
+            compression,
+        } => (host, port, transport, compression, tracing::Level::DEBUG),
     };
 
     let (color, reset) = if io::stdout().is_terminal()
@@ -74,5 +76,5 @@ async fn main() -> anyhow::Result<()> {
         Err(error) => return Err(error.into()),
     };
 
-    server::run((host, port).into(), state, transport).await
+    server::run((host, port).into(), state, transport, compression).await
 }

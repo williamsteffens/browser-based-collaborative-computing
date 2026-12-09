@@ -116,6 +116,7 @@ async fn program_runs_forward_args_stdin_and_return_stdout_and_exit_status() {
                     wasi_versions: vec![WasiVersion::Preview1],
                     ..Default::default()
                 },
+                resources: None,
             },
         )
         .await;
