@@ -5,11 +5,12 @@ import { Exit, WASI_MODULE, Wasi } from "./wasi";
 import { bound_memory } from "./wasm-memory";
 import { is_command_failure } from "./command-result";
 import type { BlobRef, Outcome, PhaseTimings, WorkUnit } from "./protocol";
+import { send } from "./http";
 
 export class ResourceLimit extends Error {}
 
 async function download(path: string, limit: number): Promise<Uint8Array> {
-    const response = await fetch(path);
+    const response = await send(path);
     if (!response.ok) throw new Error(`Download failed: ${response.status}`);
     const reader = response.body!.getReader();
     const chunks: Uint8Array[] = [];
@@ -179,7 +180,7 @@ export async function execute_command(
     }
     const upload = async (stream: string, bytes: Uint8Array): Promise<BlobRef> => {
         const path = `/providers/${worker_id}/work/${work.id}/outputs/${stream}`;
-        const response = await fetch(path, {
+        const response = await send(path, {
             method: "POST", body: bytes.slice().buffer,
             headers: { "Content-Type": "application/octet-stream" },
         });

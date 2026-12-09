@@ -26,6 +26,13 @@ async fn main() -> anyhow::Result<()> {
             ],
             limits: protocol::ExecutionLimits::default(),
         },
+        resources: Some(protocol::Resources {
+            platform: "native".into(),
+            cpu_cores: std::thread::available_parallelism()
+                .map_or(1, |n| n.get() as u32),
+            memory_bytes: Some(sysinfo::System::new_all().total_memory()),
+            gpu: None,
+        }),
     };
 
     let delay = Duration::from_millis(cli.poll_interval_ms.get());

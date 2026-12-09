@@ -42,6 +42,7 @@ async fn provider_completes_a_job_over_websocket() {
                 wasi_versions: vec![protocol::WasiVersion::Preview1],
                 ..Capabilities::default()
             },
+            resources: None,
         })
         .await
         .unwrap();

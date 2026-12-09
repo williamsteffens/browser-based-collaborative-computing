@@ -46,12 +46,22 @@ impl Capabilities {
     }
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct Resources {
+    pub platform: String,
+    pub cpu_cores: u32,
+    pub memory_bytes: Option<u64>,
+    pub gpu: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct WorkerRegistration {
     pub worker_id: Uuid,
     pub hostname: String,
     #[serde(flatten)]
     pub capabilities: Capabilities,
+    #[serde(default)]
+    pub resources: Option<Resources>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -60,6 +70,8 @@ pub struct WorkerInfo {
     pub hostname: String,
     #[serde(flatten)]
     pub capabilities: Capabilities,
+    #[serde(default)]
+    pub resources: Option<Resources>,
     pub status: WorkerStatus,
     pub last_heartbeat: u64,
 }

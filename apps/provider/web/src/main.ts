@@ -1,5 +1,6 @@
 import "./style.css";
 import { resolve_worker_id } from "./identity";
+import { http_client, send } from "./http";
 import { successful } from "./protocol";
 import type { WorkResult, WorkUnit, Outcome } from "./protocol";
 
@@ -27,13 +28,12 @@ class HttpError extends Error {
 }
 
 async function request(path: string, body?: unknown): Promise<Response> {
-    const response = await fetch(path, {
+    const response = await send(path, {
         method: body === undefined ? "GET" : "POST",
         headers: body === undefined ? {} : {
             "Content-Type": "application/json",
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000),
     });
     
     if (!response.ok) {
@@ -45,12 +45,20 @@ async function request(path: string, body?: unknown): Promise<Response> {
 
 async function register(): Promise<void> {
     await identity_ready;
+    const nav = navigator as Navigator & { deviceMemory?: number; gpu?: any };
+    const adapter = await nav.gpu?.requestAdapter().catch(() => null);
     await request("/providers/register", {
         worker_id,
         hostname: new URLSearchParams(location.search).get("name")
             || "browser",
         supports_builtins: false,
         wasi_versions: ["preview1", "preview2"],
+        resources: {
+            platform: "browser",
+            cpu_cores: navigator.hardwareConcurrency || 1,
+            memory_bytes: nav.deviceMemory ? nav.deviceMemory * 2 ** 30 : null,
+            gpu: adapter ? [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(" ") || null : null,
+        },
     });
 }
 
@@ -58,6 +66,7 @@ function execute(work: WorkUnit): Promise<WorkResult> {
     const startup_started = performance.now();
     worker ??= new Worker(new URL("./wasm-worker.ts", import.meta.url), {
         type: "module",
+        name: http_client,
     });
     return new Promise((resolve) => {
         const finish = (

@@ -17,8 +17,8 @@ uuid.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 wasmtime = { version = "50", default-features = false, features = ["anyhow", "component-model", "cranelift", "demangle", "parallel-compilation", "runtime", "std"] }
-
 wasmtime-wasi = { version = "50", default-features = false, features = ["p1", "p2"] }
+sysinfo = "0.39.6"
 
 [dev-dependencies]
 wat = "1"
