@@ -2,7 +2,7 @@
 name: et4-byte-inversion-compression-none
 
 experiment:
-  repetitions: 1
+  repetitions: 3
   warmup_seconds: 30
   workers: [1]
   concurrent_clients: [1]
