@@ -1,0 +1,50 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "byte-inversion-zeros-0pass",
+        "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+        "args": [
+            "0"
+        ],
+        "stdin": "example-jobs/byte-inversion/rust/build/zeros.bin",
+        "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros.bin",
+        "work_units": 1,
+        "work_unit": "jobs"
+    },
+    "payload": {
+        "module_hash": "f9b5024c23ddd97bc80f9117b406923b4d65cd2c78cd78a0fe44a20ea67ef25c",
+        "args": [
+            "0"
+        ],
+        "stdin": {
+            "blob_id": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+            "size": 1048576
+        }
+    },
+    "experiment": {
+        "repetitions": 3,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1
+        ],
+        "concurrent_clients": [
+            1
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 128,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 1,
+    "browser": "native",
+    "jobs_per_run": 128,
+    "duration": null,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/home/cmoller/Projects/browser-based-collaborative-computing/benchmark-results/et3-byte-inversion-xhr-20261210T005703.786946Z/native-byte-inversion-zeros-0pass-1w-1c-r3/measured.jsonl",
+    "stats": "/home/cmoller/Projects/browser-based-collaborative-computing/benchmark-results/et3-byte-inversion-xhr-20261210T005703.786946Z/native-byte-inversion-zeros-0pass-1w-1c-r3/measured-locust.json"
+}

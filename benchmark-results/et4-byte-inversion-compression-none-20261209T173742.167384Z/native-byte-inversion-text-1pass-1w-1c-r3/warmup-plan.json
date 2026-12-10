@@ -1,0 +1,50 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "byte-inversion-text-1pass",
+        "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+        "args": [
+            "1"
+        ],
+        "stdin": "example-jobs/byte-inversion/rust/build/text.bin",
+        "expected_stdout": "example-jobs/byte-inversion/rust/build/text-inverted.bin",
+        "work_units": 1,
+        "work_unit": "jobs"
+    },
+    "payload": {
+        "module_hash": "f9b5024c23ddd97bc80f9117b406923b4d65cd2c78cd78a0fe44a20ea67ef25c",
+        "args": [
+            "1"
+        ],
+        "stdin": {
+            "blob_id": "29073c862eb014f4b4be1d5073824e9d97a9767bac6d343e2e7a174392f78df3",
+            "size": 1048576
+        }
+    },
+    "experiment": {
+        "repetitions": 3,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1
+        ],
+        "concurrent_clients": [
+            1
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 128,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 1,
+    "browser": "native",
+    "jobs_per_run": null,
+    "duration": 30.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/home/cmoller/Projects/browser-based-collaborative-computing/benchmark-results/et4-byte-inversion-compression-none-20261209T173742.167384Z/native-byte-inversion-text-1pass-1w-1c-r3/warmup.jsonl",
+    "stats": "/home/cmoller/Projects/browser-based-collaborative-computing/benchmark-results/et4-byte-inversion-compression-none-20261209T173742.167384Z/native-byte-inversion-text-1pass-1w-1c-r3/warmup-locust.json"
+}

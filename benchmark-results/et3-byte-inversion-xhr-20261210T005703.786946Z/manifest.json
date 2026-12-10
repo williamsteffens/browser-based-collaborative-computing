@@ -1,0 +1,353 @@
+{
+    "config": {
+        "name": "et3-byte-inversion-xhr",
+        "execution": {
+            "backend": "local",
+            "docker": {
+                "build": true,
+                "broker_image": "bbcc-benchmark-broker:local",
+                "native_image": "bbcc-benchmark-provider:local",
+                "browser_images": {
+                    "chrome": "selenium/standalone-chrome:4.54.0-20261124",
+                    "firefox": "selenium/standalone-firefox:4.54.0-20261124",
+                    "edge": "selenium/standalone-edge:4.54.0-20261124"
+                },
+                "shm_size": "512m"
+            }
+        },
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker",
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "compression": "none"
+        },
+        "providers": {
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "instances": [],
+            "kind": [
+                "browser",
+                "native"
+            ],
+            "transport": "http-polling",
+            "http_client": "xhr",
+            "module_cache": false,
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": "/home/cmoller/.cache/selenium/chrome/linux64/156.0.8078.4/chrome",
+            "browser_arguments": [],
+            "headless": true,
+            "chrome_trace": false,
+            "binary": "target/release/provider"
+        },
+        "experiment": {
+            "repetitions": 3,
+            "warmup_seconds": 30.0,
+            "workers": [
+                1
+            ],
+            "concurrent_clients": [
+                1
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 128,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "byte-inversion-random-0pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "0"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/input.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/input.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-random-1pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/input.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-random-10pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "10"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/input.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/input.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-random-100pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "100"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/input.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/input.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-0pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "0"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-1pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-10pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "10"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-100pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "100"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-0pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "0"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-1pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-10pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "10"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-100pass",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "100"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 6.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "4c77103ab32d7ff974c2f35ae85e40c0a2723c49",
+    "artifact_sha256": {
+        "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm": "f9b5024c23ddd97bc80f9117b406923b4d65cd2c78cd78a0fe44a20ea67ef25c",
+        "example-jobs/byte-inversion/rust/build/input.bin": "ba48c033547ece0b751c182b8a681cdaef29971e88c94aa029fad86233cdfb40",
+        "example-jobs/byte-inversion/rust/build/inverted.bin": "07400293b524420fe74b3ca3b36e8e12e775b84486c5ece727086be8a4f1e7e7",
+        "example-jobs/byte-inversion/rust/build/text.bin": "29073c862eb014f4b4be1d5073824e9d97a9767bac6d343e2e7a174392f78df3",
+        "example-jobs/byte-inversion/rust/build/text-inverted.bin": "20a8dd9d94bf29cdbe8bc8a977ff489c43bbec0f8621ca63637f48979592c109",
+        "example-jobs/byte-inversion/rust/build/zeros.bin": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+        "example-jobs/byte-inversion/rust/build/zeros-inverted.bin": "f5fb04aa5b882706b9309e885f19477261336ef76a150c3b4d3489dfac3953ec"
+    },
+    "python": "3.14.10 (main, Oct 26 2026, 00:00:00) [GCC 16.2.1 20260819 (Red Hat 16.2.1-2)]",
+    "platform": "Linux-7.3.3-200.fc44.x86_64-x86_64-with-glibc2.43",
+    "dependencies": {
+        "psutil": "7.2.2",
+        "PyYAML": "6.0.4",
+        "websocket-client": "1.9.2",
+        "selenium": "4.54.0",
+        "prometheus-client": "0.26.0",
+        "locust": "2.48.0",
+        "pydantic": "2.14.4"
+    },
+    "started_at": 1796864223.8627756,
+    "status": "complete",
+    "browser_versions": {
+        "chrome-byte-inversion-random-0pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-0pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-0pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-1pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-1pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-1pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-10pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-10pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-10pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-100pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-100pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-random-100pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-0pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-0pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-0pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-1pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-1pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-1pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-10pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-10pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-10pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-100pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-100pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-text-100pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-0pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-0pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-0pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-1pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-1pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-1pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-10pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-10pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-10pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-100pass-1w-1c-r1": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-100pass-1w-1c-r2": [
+            "156.0.8078.4"
+        ],
+        "chrome-byte-inversion-zeros-100pass-1w-1c-r3": [
+            "156.0.8078.4"
+        ]
+    },
+    "finished_at": 1796877150.1528327
+}
