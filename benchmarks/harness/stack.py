@@ -101,6 +101,8 @@ class Stack:
                         str(ROOT / config.providers.binary),
                         "--broker", base,
                         "--transport", config.providers.transport,
+                        "--poll-interval-ms",
+                        str(config.providers.poll_interval_ms),
                         *(["--module-cache"]
                           if config.providers.module_cache else []),
                     ], f"provider-{index + 1}")
@@ -163,6 +165,7 @@ class Stack:
                 "autostart": "1", "name": name,
                 "http": self.config.providers.http_client,
                 "cache": int(self.config.providers.module_cache),
+                "poll": self.config.providers.poll_interval_ms,
             })
             base = settings.broker_url or self.config.broker.url
             browser.set_page_load_timeout(45)

@@ -35,6 +35,7 @@ class SeleniumTests(unittest.TestCase):
                         str(ROOT / settings.providers.binary),
                         "--broker", settings.broker.url,
                         "--transport", "http-polling",
+                        "--poll-interval-ms", "1000",
                     ])
                     browser.assert_not_called()
 

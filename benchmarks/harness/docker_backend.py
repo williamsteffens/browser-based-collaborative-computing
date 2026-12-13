@@ -49,6 +49,8 @@ def prepare_docker(config, directory):
             images["native"] = settings.native_image
         images.update({runtime: settings.browser_images[runtime]
                        for runtime in runtimes - {"native"}})
+        if config.network.shaped:
+            images["netem"] = config.network.image
         with (directory / "docker-build.log").open("w", buffering=1) as log:
             if settings.build:
                 for target, image in (
@@ -209,11 +211,41 @@ class DockerStack(Stack):
         self.resources.callback(self.remove_container, name, container)
         self.record_container(name, container, resources)
         container.start()
+        self.shape(name, container)
         self.record_container(name, container, resources)
         self.resource_monitor.add(
             name, container, "broker" if name == "broker" else "provider",
         )
         return container
+
+    def shape(self, name, container):
+        """Apply netem from a sidecar sharing the container's network."""
+        network = self.config.network
+        if not network.shaped:
+            return
+        # Values are validated in config, so the shell command is fixed text.
+        command = " ".join([
+            "tc qdisc replace dev eth0 root", *network.netem(),
+            "&& tc qdisc show dev eth0",
+        ])
+        # containers.run returns no logs for some log drivers, so wait and
+        # read them explicitly.
+        sidecar = self.client.containers.create(
+            self.images["netem"]["id"], ["sh", "-c", command],
+            network_mode=f"container:{container.id}", cap_add=["NET_ADMIN"],
+            labels={"bbcc.benchmark.run": self.run_id},
+        )
+        try:
+            sidecar.start()
+            status = sidecar.wait(timeout=60)["StatusCode"]
+            output = sidecar.logs(stdout=True, stderr=True)
+        finally:
+            sidecar.remove(force=True)
+        (self.directory / f"{name}-netem.txt").write_bytes(output)
+        if status != 0:
+            raise RuntimeError(
+                f"netem for {name} failed ({status}): {output.decode()}"
+            )
 
     def record_container(self, name, container, resources=None):
         container.reload()
@@ -322,6 +354,8 @@ class DockerStack(Stack):
                         command=["--broker", "http://broker:42069",
                                  "--transport",
                                  self.config.providers.transport,
+                                 "--poll-interval-ms",
+                                 str(self.config.providers.poll_interval_ms),
                                  *(["--module-cache"]
                                    if self.config.providers.module_cache
                                    else [])],
@@ -384,6 +418,7 @@ class DockerStack(Stack):
             "autostart": "1", "name": provider.name,
             "http": self.config.providers.http_client,
             "cache": int(self.config.providers.module_cache),
+            "poll": self.config.providers.poll_interval_ms,
         })
         browser.get(f"http://broker:42069/provider/?{query}")
         WebDriverWait(browser, 45).until(lambda driver: (

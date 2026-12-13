@@ -56,6 +56,27 @@ class ConfigTests(unittest.TestCase):
                 f"example-jobs/primes/c++/expected/{limit}.txt",
             )
 
+    def test_transport_and_network_shaping(self):
+        data = configuration()
+        data["providers"] = {"kind": "native", "transport": "websocket",
+                             "poll_interval_ms": 100}
+        config = Experiment.model_validate(data)
+        self.assertEqual(config.providers.poll_interval_ms, 100)
+        data["providers"]["kind"] = ["browser", "native"]
+        with self.assertRaisesRegex(ValidationError, "requires native"):
+            Experiment.model_validate(data)
+
+        data = configuration()
+        data["network"] = {"rate": "50mbit", "delay_ms": 10}
+        with self.assertRaisesRegex(ValidationError, "Docker backend"):
+            Experiment.model_validate(data)
+        data["execution"] = {"backend": "docker"}
+        self.assertEqual(Experiment.model_validate(data).network.netem(),
+                         ["netem", "delay", "10ms", "rate", "50mbit"])
+        data["network"]["rate"] = "50 mbit; reboot"
+        with self.assertRaises(ValidationError):
+            Experiment.model_validate(data)
+
     def test_grouped_and_single_tasks(self):
         data = configuration()
         original = dict(data["tasks"][0])

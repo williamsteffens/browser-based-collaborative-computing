@@ -51,6 +51,27 @@ class DockerSettings(Settings):
     shm_size: str = Field(default="512m", pattern=r"^[1-9][0-9]*[kmg]$")
 
 
+class Network(Settings):
+    # netem on the egress of the broker and every provider container (Docker
+    # backend only): limits provider downloads, provider uploads and client
+    # downloads. delay_ms applies per shaped container, so a provider-broker
+    # round trip gains twice the delay.
+    rate: str | None = Field(
+        default=None, pattern=r"^[1-9][0-9]*(kbit|mbit|gbit)$",
+    )
+    delay_ms: float | None = Field(default=None, gt=0)
+    image: str = "nicolaka/netshoot:v0.13"
+
+    @property
+    def shaped(self):
+        return self.rate is not None or self.delay_ms is not None
+
+    def netem(self):
+        return ["netem",
+                *(["delay", f"{self.delay_ms:g}ms"] if self.delay_ms else []),
+                *(["rate", self.rate] if self.rate else [])]
+
+
 class Execution(Settings):
     backend: Literal["local", "docker"] = "local"
     docker: DockerSettings = Field(default_factory=DockerSettings)
@@ -102,7 +123,10 @@ class Providers(Settings):
     kind: list[Literal["browser", "native"]] = Field(
         default_factory=lambda: ["browser"], min_length=1,
     )
-    transport: Literal["http-polling"] = "http-polling"
+    # Browser providers only implement HTTP polling.
+    transport: Literal["http-polling", "websocket"] = "http-polling"
+    # How long an idle provider waits before asking for work again.
+    poll_interval_ms: int = Field(default=1000, gt=0)
     # HTTP API used by browser providers; native providers ignore it.
     http_client: Literal["fetch", "xhr"] = "fetch"
     # Providers keep downloaded modules between jobs. Off by default so runs
@@ -166,6 +190,11 @@ class Providers(Settings):
             raise ValueError("provider names must be unique and not broker")
         if len(set(self.kind)) != len(self.kind):
             raise ValueError("kind must not contain duplicates")
+        if self.transport == "websocket" and (
+            any(instance.kind == "browser" for instance in self.instances)
+            or (not self.instances and "browser" in self.kind)
+        ):
+            raise ValueError("websocket transport requires native providers")
         self.browsers = [
             "chrome" if browser == "chromium" else browser
             for browser in self.browsers
@@ -267,6 +296,7 @@ class Experiment(Settings):
     execution: Execution = Field(default_factory=Execution)
     broker: Broker = Field(default_factory=Broker)
     providers: Providers = Field(default_factory=Providers)
+    network: Network = Field(default_factory=Network)
     experiment: ExperimentSettings
     tasks: list[Task] = Field(min_length=1)
     measurement: Measurement = Field(default_factory=Measurement)
@@ -326,6 +356,8 @@ class Experiment(Settings):
             for budget in budgets
         )):
             raise ValueError("provider instances and resources require Docker")
+        if self.network.shaped and not docker:
+            raise ValueError("network shaping requires the Docker backend")
         if docker:
             if not self.broker.managed:
                 raise ValueError("Docker requires a managed broker")

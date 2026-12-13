@@ -13,7 +13,8 @@ const identity_ready = resolve_worker_id().then((id) => {
     worker_id = id;
     element("provider").textContent = id;
 });
-const poll_ms = 1_000;
+// Benchmarks lower the idle poll interval with ?poll=<ms>.
+const poll_ms = Number(new URLSearchParams(location.search).get("poll")) || 1_000;
 let running = false;
 let active = false;
 let completed = 0;

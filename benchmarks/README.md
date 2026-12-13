@@ -156,9 +156,31 @@ The harness
 never terminates an external broker. Existing job state appears in its status
 metrics. Prefer managed mode for experiments.
 
-The only implemented transport is `http-polling`. Future provider transports
-can be selected here once implemented; Locust's submission traffic can remain
-HTTP while the actual provider transport varies.
+`providers.transport` is `http-polling` (default) or `websocket`. WebSocket
+is only implemented by native providers, so it requires `kind: [native]`.
+Locust's submission traffic, modules and blobs stay on HTTP either way.
+
+`providers.poll_interval_ms` (default 1000) is how long an idle provider waits
+before asking for work again; it is passed to native providers as
+`--poll-interval-ms` and to browser providers as `?poll=`. With the default,
+queueing delay dominates short jobs, so lower it (and
+`experiment.status_poll_interval_ms`) when comparing latencies.
+
+### Network shaping
+
+With the Docker backend, `network` applies `tc netem` to the egress of the
+broker and of every provider container, through a sidecar that shares the
+container's network namespace (the host kernel needs `sch_netem`):
+
+```yaml
+network:
+    rate: 50mbit     # kbit, mbit or gbit
+    delay_ms: 10     # per shaped container; round trip gains twice this
+```
+
+Broker egress covers provider and client downloads, provider egress covers
+uploads. Each run directory gets `<container>-netem.txt` with the applied
+qdisc.
 
 ### Native providers
 
