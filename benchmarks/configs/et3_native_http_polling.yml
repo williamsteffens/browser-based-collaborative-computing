@@ -1,0 +1,55 @@
+# ET3: native providers over http-polling. Compare with et3_native_websocket.yml.
+# Browser providers only implement HTTP polling (fetch vs XHR: et3_http_xhr.yml).
+# Short jobs and small payloads so control messages are a large share of each
+# job; modules and blobs still move over HTTP with either transport.
+name: et3-native-http-polling
+
+experiment:
+  repetitions: 3
+  warmup_seconds: 10
+  workers: [1]
+  concurrent_clients: [1]
+  load_model: closed_loop
+  continue_on_job_failure: true
+  jobs_per_run: 128
+  job_timeout_seconds: 60
+  status_poll_interval_ms: 50
+
+broker:
+  url: http://127.0.0.1:42069
+  managed: true
+  compression: none
+
+providers:
+  kind: [native]
+  transport: http-polling
+  poll_interval_ms: 100
+
+tasks:
+  - name: monte-carlo-100000samples
+    module: "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm"
+    args: ["100000", "42"]
+    expected_stdout: example-jobs/monte-carlo/rust/build/expected-100000.txt
+  - name: byte-inversion-random-64k
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/random-64k.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/random-64k-inverted.bin
+  - name: byte-inversion-random-1m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/random-1m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/random-1m-inverted.bin
+
+measurement:
+  include_uploads: false
+  include_output_download: true
+
+monitoring:
+  host: 0.0.0.0
+  port: 9464
+  interval_seconds: 2
+  final_scrape_seconds: 6
+
+output:
+  directory: benchmark-results

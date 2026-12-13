@@ -9,15 +9,17 @@ experiment:
     continue_on_job_failure: true
     jobs_per_run: 32
     job_timeout_seconds: 60
-    status_poll_interval_ms: 250
+    # Short polls so latency is not dominated by the polling grid.
+    status_poll_interval_ms: 50
 
 broker:
     url: http://127.0.0.1:42069
     managed: true
 
 providers:
-    kind: [browser]
+    kind: [browser, native]
     transport: http-polling
+    poll_interval_ms: 100
     browsers: [chrome]
     headless: true
 

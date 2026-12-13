@@ -1,15 +1,16 @@
-name: byte-inversion-browser-scaling-benchmark
+name: e1-byte-inversion-benchmark
 
 experiment:
-  repetitions: 1
+  repetitions: 5
   warmup_seconds: 30
   workers: [1]
   concurrent_clients: [1]
   load_model: closed_loop
   continue_on_job_failure: true
-  jobs_per_run: 128
+  jobs_per_run: 32
   job_timeout_seconds: 60
-  status_poll_interval_ms: 250
+  # Short polls so latency is not dominated by the polling grid.
+  status_poll_interval_ms: 50
 
 broker:
   url: http://127.0.0.1:42069
@@ -18,6 +19,7 @@ broker:
 providers:
   kind: [browser, native]
   transport: http-polling
+  poll_interval_ms: 100
   browsers: [chrome]
   headless: true
 
@@ -36,12 +38,12 @@ tasks:
         - ["1"]
         - ["10"]
         - ["100"]
-    stdin: example-jobs/byte-inversion/rust/build/input.bin
+    stdin: example-jobs/byte-inversion/rust/build/random-1m.bin
     expected_stdout:
-      - example-jobs/byte-inversion/rust/build/input.bin
-      - example-jobs/byte-inversion/rust/build/inverted.bin
-      - example-jobs/byte-inversion/rust/build/input.bin
-      - example-jobs/byte-inversion/rust/build/input.bin
+      - example-jobs/byte-inversion/rust/build/random-1m.bin
+      - example-jobs/byte-inversion/rust/build/random-1m-inverted.bin
+      - example-jobs/byte-inversion/rust/build/random-1m.bin
+      - example-jobs/byte-inversion/rust/build/random-1m.bin
 
 measurement:
   include_uploads: false

@@ -89,7 +89,9 @@ for name, data in inputs.items():
 PY
 ```
 
-Change the byte count to vary payload size. Compression should initially be
+Change the byte count to vary payload size, or generate every size used by the
+ET4 configs at once with `python3 generate_inputs.py 64k 1m 16m`, which writes
+`build/{random,text,zeros}-<size>.bin` and their `-inverted.bin` outputs. Compression should initially be
 disabled when comparing execution environments.
 
 ## Submit a named program

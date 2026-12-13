@@ -1,16 +1,23 @@
-# ET4: gzip on module/blob downloads. Compare with et4_compression_none.yml.
+# ET4: gzip module/blob downloads.
+# Compare with et4_compression_none.yml.
+# All four ET4 configs use the Docker backend so throttled and unthrottled runs
+# share one environment. Generate inputs first:
+#   cd example-jobs/byte-inversion/rust && python3 generate_inputs.py 64k 1m 16m
 name: et4-byte-inversion-compression-gzip
+
+execution:
+  backend: docker
 
 experiment:
   repetitions: 3
-  warmup_seconds: 30
+  warmup_seconds: 10
   workers: [1]
   concurrent_clients: [1]
   load_model: closed_loop
   continue_on_job_failure: true
-  jobs_per_run: 128
-  job_timeout_seconds: 60
-  status_poll_interval_ms: 250
+  jobs_per_run: 32
+  job_timeout_seconds: 120
+  status_poll_interval_ms: 50
 
 broker:
   url: http://127.0.0.1:42069
@@ -21,67 +28,58 @@ providers:
   kind: [browser, native]
   transport: http-polling
   http_client: fetch
+  poll_interval_ms: 100
   browsers: [chrome]
   headless: true
 
 tasks:
-  # Fixed workload (0/1/10/100 inversion passes) over three 1 MiB payloads
-  # with different compressibility: random (~1x), text (~3x), zeros (~1000x).
-  # Generate them as described in example-jobs/byte-inversion/rust/README.md.
-  - name:
-        - byte-inversion-random-0pass
-        - byte-inversion-random-1pass
-        - byte-inversion-random-10pass
-        - byte-inversion-random-100pass
-    module: "example-jobs/byte-inversion/rust/target/\
-      wasm32-wasip2/release/byte-inversion.wasm"
-    args:
-        - ["0"]
-        - ["1"]
-        - ["10"]
-        - ["100"]
-    stdin: example-jobs/byte-inversion/rust/build/input.bin
-    expected_stdout:
-      - example-jobs/byte-inversion/rust/build/input.bin
-      - example-jobs/byte-inversion/rust/build/inverted.bin
-      - example-jobs/byte-inversion/rust/build/input.bin
-      - example-jobs/byte-inversion/rust/build/input.bin
-  - name:
-        - byte-inversion-text-0pass
-        - byte-inversion-text-1pass
-        - byte-inversion-text-10pass
-        - byte-inversion-text-100pass
-    module: "example-jobs/byte-inversion/rust/target/\
-      wasm32-wasip2/release/byte-inversion.wasm"
-    args:
-        - ["0"]
-        - ["1"]
-        - ["10"]
-        - ["100"]
-    stdin: example-jobs/byte-inversion/rust/build/text.bin
-    expected_stdout:
-      - example-jobs/byte-inversion/rust/build/text.bin
-      - example-jobs/byte-inversion/rust/build/text-inverted.bin
-      - example-jobs/byte-inversion/rust/build/text.bin
-      - example-jobs/byte-inversion/rust/build/text.bin
-  - name:
-        - byte-inversion-zeros-0pass
-        - byte-inversion-zeros-1pass
-        - byte-inversion-zeros-10pass
-        - byte-inversion-zeros-100pass
-    module: "example-jobs/byte-inversion/rust/target/\
-      wasm32-wasip2/release/byte-inversion.wasm"
-    args:
-        - ["0"]
-        - ["1"]
-        - ["10"]
-        - ["100"]
-    stdin: example-jobs/byte-inversion/rust/build/zeros.bin
-    expected_stdout:
-      - example-jobs/byte-inversion/rust/build/zeros.bin
-      - example-jobs/byte-inversion/rust/build/zeros-inverted.bin
-      - example-jobs/byte-inversion/rust/build/zeros.bin
-      - example-jobs/byte-inversion/rust/build/zeros.bin
+  # One inversion pass (the data-intensive case) over three payload sizes and
+  # three compressibilities: random (~1x gzip), text (~3x), zeros (~1000x).
+  - name: byte-inversion-random-64k
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/random-64k.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/random-64k-inverted.bin
+  - name: byte-inversion-random-1m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/random-1m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/random-1m-inverted.bin
+  - name: byte-inversion-random-16m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/random-16m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/random-16m-inverted.bin
+  - name: byte-inversion-text-64k
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/text-64k.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/text-64k-inverted.bin
+  - name: byte-inversion-text-1m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/text-1m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/text-1m-inverted.bin
+  - name: byte-inversion-text-16m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/text-16m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/text-16m-inverted.bin
+  - name: byte-inversion-zeros-64k
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/zeros-64k.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/zeros-64k-inverted.bin
+  - name: byte-inversion-zeros-1m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/zeros-1m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/zeros-1m-inverted.bin
+  - name: byte-inversion-zeros-16m
+    module: "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm"
+    args: ["1"]
+    stdin: example-jobs/byte-inversion/rust/build/zeros-16m.bin
+    expected_stdout: example-jobs/byte-inversion/rust/build/zeros-16m-inverted.bin
 
 measurement:
   include_uploads: false
