@@ -113,27 +113,36 @@ impl Database {
         job: &Job,
         work: &WorkUnit,
     ) -> anyhow::Result<()> {
+        self.create_jobs(&[(job, work)]).await
+    }
+
+    // Persist workflow jobs and tasks atomically.
+    pub async fn create_jobs(
+        &self,
+        jobs: &[(&Job, &WorkUnit)],
+    ) -> anyhow::Result<()> {
         let mut transaction = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO jobs (id, payload, status)
-             VALUES ($1, $2, $3)",
-        )
-        .bind(job.id)
-        .bind(serde_json::to_value(job)?)
-        .bind(serde_json::to_value(JobStatus::Queued)?)
-        .execute(&mut *transaction)
-        .await?;
-        // needs to be updated when jobs can have multiple tasks
-        sqlx::query(
-            "INSERT INTO tasks (id, job_id, payload, status, attempts)
-             VALUES ($1, $2, $3, 'queued', $4)",
-        )
-        .bind(work.id)
-        .bind(job.id)
-        .bind(serde_json::to_value(work)?)
-        .bind(i32::try_from(work.attempts)?)
-        .execute(&mut *transaction)
-        .await?;
+        for (job, work) in jobs {
+            sqlx::query(
+                "INSERT INTO jobs (id, payload, status)
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(job.id)
+            .bind(serde_json::to_value(job)?)
+            .bind(serde_json::to_value(JobStatus::Queued)?)
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "INSERT INTO tasks (id, job_id, payload, status, attempts)
+                 VALUES ($1, $2, $3, 'queued', $4)",
+            )
+            .bind(work.id)
+            .bind(job.id)
+            .bind(serde_json::to_value(work)?)
+            .bind(i32::try_from(work.attempts)?)
+            .execute(&mut *transaction)
+            .await?;
+        }
         transaction.commit().await?;
         Ok(())
     }
@@ -197,7 +206,7 @@ impl Database {
         .bind(serde_json::to_value(result)?)
         .execute(&mut *transaction)
         .await?;
-        sqlx::query(
+        let updated = sqlx::query(
             "UPDATE tasks SET status = $2, work_id = NULL, assigned_worker = NULL,
                  lease_expires_at = NULL, attempts = $3
              WHERE id = $1", // TODO: needs to be changed when jobs can have multiple tasks
@@ -207,6 +216,12 @@ impl Database {
         .bind(i32::try_from(work.attempts)?)
         .execute(&mut *transaction)
         .await?;
+        if updated.rows_affected() != 1 {
+            return Err(anyhow!(
+                "persisted task for job {} was not found",
+                work.job_id
+            ));
+        }
         update_job_status(&mut transaction, work.job_id, status).await?;
         transaction.commit().await?;
         Ok(())

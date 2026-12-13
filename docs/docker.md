@@ -18,6 +18,15 @@ This builds and starts a broker and one CPU provider. The broker is available at
 [client guide](../apps/client/README.md). No host Rust installation is needed;
 Docker builds the binaries with the pinned Rust toolchain.
 
+HEFT is the default scheduler. Select FIFO by setting `BROKER_SCHEDULER` when
+starting Compose:
+
+```bash
+BROKER_SCHEDULER=fifo docker compose up --build
+```
+
+Set it to `heft` or leave it unset to use HEFT. The broker rejects other values.
+
 Use `--detach` to run in the background, and inspect or stop the stack with:
 
 ```bash

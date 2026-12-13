@@ -28,6 +28,16 @@ Start the broker on the default address, `http://127.0.0.1:42069`:
 cargo run -p broker -- start
 ```
 
+HEFT is the default scheduler. Select an algorithm when starting the broker:
+
+```bash
+cargo run -p broker -- start --scheduler fifo
+cargo run -p broker -- debug --scheduler heft
+```
+
+Both algorithms are included in the same binary and share the same job and
+workflow API. The selected algorithm applies for the broker's lifetime.
+
 | Subcommand | Description                                        |
 | ---------- | -------------------------------------------------- |
 | `start`    | Start the HTTP server.                             |
@@ -40,6 +50,7 @@ Both subcommands accept these optional flags:
 | `--host <IP>`             | `127.0.0.1`    | IP address to bind to. |
 | `--port <PORT>`           | `42069`        | Port to listen on.     |
 | `--transport <TRANSPORT>` | `http-polling` | Transport to use.      |
+| `--scheduler <SCHEDULER>` | `heft`         | `heft` or `fifo`.       |
 
 ## PostgreSQL persistence
 
@@ -56,6 +67,15 @@ Compose persists database files in the `postgres-data` volume.
 Its development defaults are database/user/password `bbcc`; override `BROKER_DB_NAME`, `BROKER_DB_USER`, and `BROKER_DB_PASSWORD` together when changing them.
 These defaults are for development only.
 If running the broker outside Compose, apply migrations with Flyway and set a PostgreSQL connection URL.
+
+HEFT is the Compose default. To run the stack with FIFO:
+
+```bash
+BROKER_SCHEDULER=fifo docker compose up --build
+```
+
+Set `BROKER_SCHEDULER=heft` or leave it unset for HEFT. Only `heft` and `fifo`
+are accepted.
 
 Jobs, queued/running tasks, execution results, and WASM modules are stored in PostgreSQL.
 Queued work survives restarts; assignments interrupted by a broker restart are requeued and may execute again.
@@ -84,8 +104,8 @@ cargo run -p broker -- start --help
 | GET    | `/health`                   | Returns `ok` to indicate the broker is reachable.                                                                                                |
 | GET    | `/status`                   | Returns counts of jobs, registered workers, and queued work units.                                                                               |
 | GET    | `/status/jobs`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
-| GET    | `/providers/status`         | Lists registered providers, their capabilities, status, and last heartbeat.                                                                      |
-| POST   | `/jobs`                     | Accepts JSON jobs or multipart WASM upload-and-call requests; returns the job with a generated ID.                                               |
+| GET    | `/providers/status`         | Lists registered providers, synthetic processing power, capabilities, status, and last heartbeat.                                                |
+| POST   | `/jobs`                     | Accepts JSON jobs or multipart WASM upload-and-call requests; targets the online compatible provider with the lowest projected load per processing power. |
 | GET    | `/jobs/status`              | Lists job IDs and their current statuses, including completed or failed results.                                                                 |
 | GET    | `/jobs/{id}`                | Returns a job's status and its result when available; returns HTTP 404 for an unknown job.                                                       |
 | POST   | `/modules`                  | Uploads raw WASM bytes and returns their SHA-256 hash and size.                                                                                  |
@@ -94,9 +114,28 @@ cargo run -p broker -- start --help
 | GET    | `/blobs/{id}`               | Downloads a stored blob as `application/octet-stream`; returns HTTP 404 for an unknown ID.                                                       |
 | POST   | `/providers/register`       | Registers a provider using its ID, hostname, and capabilities.                                                                                   |
 | POST   | `/providers/{id}/heartbeat` | Marks the provider online, updates its heartbeat, and renews its active work lease; returns HTTP 404 for an unknown provider.                    |
-| GET    | `/providers/{id}/work`      | Assigns the oldest queued work unit compatible with the provider, or returns `null` if no work can be assigned.                                  |
+| GET    | `/providers/{id}/work`      | Assigns compatible queued work or a ready HEFT workflow task planned for the provider, or returns `null`.                                       |
 | POST   | `/results`                  | Accepts a result containing `worker_id`, `work_id`, `job_id`, `success`, and `result`; returns HTTP 409 for an expired or mismatched assignment. |
+| POST   | `/workflows`                | Submits a DAG of jobs; the broker estimates execution costs from provider processing power and task parameters, then returns the HEFT plan.       |
 | GET    | `/ws`                       | Placeholder endpoint; WebSocket communication is not implemented.                                                                                |
+
+## Test dependent workflow results
+
+With the broker and a native provider running, execute the client integration
+script to verify that a task can consume a value from a dependency's result:
+
+```bash
+bash apps/client/test_workflow_dependencies.sh
+```
+
+The script submits a `vector_add` task followed by a `vector_scale` task, maps
+the add result's `/values` into the scale task's `/values` parameter, and checks
+both final results. It requires `curl` and `jq`; optionally pass a broker URL
+and timeout in seconds:
+
+```bash
+bash apps/client/test_workflow_dependencies.sh http://127.0.0.1:42069 180
+```
 
 ## Serving the browser provider
 
