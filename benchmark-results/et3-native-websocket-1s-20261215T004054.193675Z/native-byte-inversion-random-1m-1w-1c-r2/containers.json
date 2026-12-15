@@ -1,0 +1,314 @@
+{
+    "run_id": "bbcc-benchmark-36606c51cb28498aa3a4c6d11eb46fd9",
+    "network": "bbcc-benchmark-36606c51cb28498aa3a4c6d11eb46fd9",
+    "containers": {
+        "broker": {
+            "id": "1ec56d0cf70eb245a421e109263b341c4d7711639e0332ab112a92e88a54c37e",
+            "image_id": "sha256:6c059d5261a505bbae1ffdf1bfa5918967d004a7ed962f5e178b9d30b268e81f",
+            "requested_resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "host_config": {
+                "Binds": null,
+                "ContainerIDFile": "",
+                "LogConfig": {
+                    "Type": "local",
+                    "Config": {}
+                },
+                "NetworkMode": "bbcc-benchmark-36606c51cb28498aa3a4c6d11eb46fd9",
+                "PortBindings": {
+                    "42069/tcp": [
+                        {
+                            "HostIp": "127.0.0.1",
+                            "HostPort": "42069"
+                        }
+                    ]
+                },
+                "RestartPolicy": {
+                    "Name": "no",
+                    "MaximumRetryCount": 0
+                },
+                "AutoRemove": false,
+                "VolumeDriver": "",
+                "VolumesFrom": null,
+                "ConsoleSize": [
+                    0,
+                    0
+                ],
+                "CapAdd": null,
+                "CapDrop": null,
+                "CgroupnsMode": "private",
+                "Dns": null,
+                "DnsOptions": null,
+                "DnsSearch": null,
+                "ExtraHosts": null,
+                "GroupAdd": null,
+                "IpcMode": "private",
+                "Cgroup": "",
+                "Links": null,
+                "OomScoreAdj": 0,
+                "PidMode": "",
+                "Privileged": false,
+                "PublishAllPorts": false,
+                "ReadonlyRootfs": false,
+                "SecurityOpt": null,
+                "UTSMode": "",
+                "UsernsMode": "",
+                "ShmSize": 67108864,
+                "Runtime": "runc",
+                "Isolation": "",
+                "CpuShares": 0,
+                "Memory": 0,
+                "NanoCpus": 0,
+                "CgroupParent": "",
+                "BlkioWeight": 0,
+                "BlkioWeightDevice": null,
+                "BlkioDeviceReadBps": null,
+                "BlkioDeviceWriteBps": null,
+                "BlkioDeviceReadIOps": null,
+                "BlkioDeviceWriteIOps": null,
+                "CpuPeriod": 0,
+                "CpuQuota": 0,
+                "CpuRealtimePeriod": 0,
+                "CpuRealtimeRuntime": 0,
+                "CpusetCpus": "",
+                "CpusetMems": "",
+                "Devices": null,
+                "DeviceCgroupRules": null,
+                "DeviceRequests": null,
+                "MemoryReservation": 0,
+                "MemorySwap": 0,
+                "MemorySwappiness": null,
+                "OomKillDisable": null,
+                "PidsLimit": null,
+                "Ulimits": null,
+                "CpuCount": 0,
+                "CpuPercent": 0,
+                "IOMaximumIOps": 0,
+                "IOMaximumBandwidth": 0,
+                "MaskedPaths": [
+                    "/proc/acpi",
+                    "/proc/asound",
+                    "/proc/interrupts",
+                    "/proc/kcore",
+                    "/proc/keys",
+                    "/proc/latency_stats",
+                    "/proc/sched_debug",
+                    "/proc/scsi",
+                    "/proc/timer_list",
+                    "/proc/timer_stats",
+                    "/sys/devices/virtual/powercap",
+                    "/sys/firmware"
+                ],
+                "ReadonlyPaths": [
+                    "/proc/bus",
+                    "/proc/fs",
+                    "/proc/irq",
+                    "/proc/sys",
+                    "/proc/sysrq-trigger"
+                ]
+            },
+            "state": {
+                "Status": "exited",
+                "Running": false,
+                "Paused": false,
+                "Restarting": false,
+                "OOMKilled": false,
+                "Dead": false,
+                "Pid": 0,
+                "ExitCode": 137,
+                "Error": "",
+                "StartedAt": "2026-12-15T00:59:01.160995638Z",
+                "FinishedAt": "2026-12-15T01:01:36.060947043Z",
+                "Health": {
+                    "Status": "unhealthy",
+                    "FailingStreak": 0,
+                    "Log": [
+                        {
+                            "Start": "2026-12-15T00:59:06.161449626Z",
+                            "End": "2026-12-15T00:59:06.186706001Z",
+                            "ExitCode": 0,
+                            "Output": "ok"
+                        },
+                        {
+                            "Start": "2026-12-15T00:59:36.189693043Z",
+                            "End": "2026-12-15T00:59:36.233550418Z",
+                            "ExitCode": 0,
+                            "Output": "ok"
+                        },
+                        {
+                            "Start": "2026-12-15T01:00:06.234377001Z",
+                            "End": "2026-12-15T01:00:06.273161751Z",
+                            "ExitCode": 0,
+                            "Output": "ok"
+                        },
+                        {
+                            "Start": "2026-12-15T01:00:36.270405876Z",
+                            "End": "2026-12-15T01:00:36.305662085Z",
+                            "ExitCode": 0,
+                            "Output": "ok"
+                        },
+                        {
+                            "Start": "2026-12-15T01:01:06.305779626Z",
+                            "End": "2026-12-15T01:01:06.345990085Z",
+                            "ExitCode": 0,
+                            "Output": "ok"
+                        }
+                    ]
+                }
+            },
+            "config": {
+                "Image": "sha256:6c059d5261a505bbae1ffdf1bfa5918967d004a7ed962f5e178b9d30b268e81f",
+                "Cmd": [
+                    "start",
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    "42069",
+                    "--transport",
+                    "websocket",
+                    "--compression",
+                    "none"
+                ],
+                "Entrypoint": [
+                    "broker"
+                ],
+                "Hostname": "broker"
+            },
+            "oom_events": []
+        },
+        "provider-1": {
+            "id": "ed4a09fdd6530a1fd1e58d9b7e1c15a7270e5790a3c0a8c873f6beef792158d8",
+            "image_id": "sha256:77f10299ef2634aa6aa602b3e947f05532184dde04c9356d94ae322bc6e91f9b",
+            "requested_resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "host_config": {
+                "Binds": null,
+                "ContainerIDFile": "",
+                "LogConfig": {
+                    "Type": "local",
+                    "Config": {}
+                },
+                "NetworkMode": "bbcc-benchmark-36606c51cb28498aa3a4c6d11eb46fd9",
+                "PortBindings": {},
+                "RestartPolicy": {
+                    "Name": "no",
+                    "MaximumRetryCount": 0
+                },
+                "AutoRemove": false,
+                "VolumeDriver": "",
+                "VolumesFrom": null,
+                "ConsoleSize": [
+                    0,
+                    0
+                ],
+                "CapAdd": null,
+                "CapDrop": null,
+                "CgroupnsMode": "private",
+                "Dns": null,
+                "DnsOptions": null,
+                "DnsSearch": null,
+                "ExtraHosts": null,
+                "GroupAdd": null,
+                "IpcMode": "private",
+                "Cgroup": "",
+                "Links": null,
+                "OomScoreAdj": 0,
+                "PidMode": "",
+                "Privileged": false,
+                "PublishAllPorts": false,
+                "ReadonlyRootfs": false,
+                "SecurityOpt": null,
+                "UTSMode": "",
+                "UsernsMode": "",
+                "ShmSize": 67108864,
+                "Runtime": "runc",
+                "Isolation": "",
+                "CpuShares": 0,
+                "Memory": 0,
+                "NanoCpus": 0,
+                "CgroupParent": "",
+                "BlkioWeight": 0,
+                "BlkioWeightDevice": null,
+                "BlkioDeviceReadBps": null,
+                "BlkioDeviceWriteBps": null,
+                "BlkioDeviceReadIOps": null,
+                "BlkioDeviceWriteIOps": null,
+                "CpuPeriod": 0,
+                "CpuQuota": 0,
+                "CpuRealtimePeriod": 0,
+                "CpuRealtimeRuntime": 0,
+                "CpusetCpus": "",
+                "CpusetMems": "",
+                "Devices": null,
+                "DeviceCgroupRules": null,
+                "DeviceRequests": null,
+                "MemoryReservation": 0,
+                "MemorySwap": 0,
+                "MemorySwappiness": null,
+                "OomKillDisable": null,
+                "PidsLimit": null,
+                "Ulimits": null,
+                "CpuCount": 0,
+                "CpuPercent": 0,
+                "IOMaximumIOps": 0,
+                "IOMaximumBandwidth": 0,
+                "MaskedPaths": [
+                    "/proc/acpi",
+                    "/proc/asound",
+                    "/proc/interrupts",
+                    "/proc/kcore",
+                    "/proc/keys",
+                    "/proc/latency_stats",
+                    "/proc/sched_debug",
+                    "/proc/scsi",
+                    "/proc/timer_list",
+                    "/proc/timer_stats",
+                    "/sys/devices/virtual/powercap",
+                    "/sys/firmware"
+                ],
+                "ReadonlyPaths": [
+                    "/proc/bus",
+                    "/proc/fs",
+                    "/proc/irq",
+                    "/proc/sys",
+                    "/proc/sysrq-trigger"
+                ]
+            },
+            "state": {
+                "Status": "exited",
+                "Running": false,
+                "Paused": false,
+                "Restarting": false,
+                "OOMKilled": false,
+                "Dead": false,
+                "Pid": 0,
+                "ExitCode": 137,
+                "Error": "",
+                "StartedAt": "2026-12-15T00:59:01.262768138Z",
+                "FinishedAt": "2026-12-15T01:01:30.062863804Z"
+            },
+            "config": {
+                "Image": "sha256:77f10299ef2634aa6aa602b3e947f05532184dde04c9356d94ae322bc6e91f9b",
+                "Cmd": [
+                    "--broker",
+                    "http://broker:42069",
+                    "--transport",
+                    "websocket",
+                    "--poll-interval-ms",
+                    "1000"
+                ],
+                "Entrypoint": [
+                    "provider"
+                ],
+                "Hostname": "provider-1"
+            },
+            "oom_events": []
+        }
+    }
+}

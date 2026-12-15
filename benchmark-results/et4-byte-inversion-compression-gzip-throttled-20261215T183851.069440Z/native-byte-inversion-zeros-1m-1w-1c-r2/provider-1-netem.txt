@@ -1,0 +1,1 @@
+qdisc netem 805c: root refcnt 11 limit 1000 delay 10ms rate 50Mbit seed 8150250671177112887

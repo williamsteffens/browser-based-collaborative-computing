@@ -1,0 +1,142 @@
+{
+    "started_at": 1797330034.042241,
+    "window_seconds": 10.0,
+    "batch_completion_seconds": null,
+    "submitted": 9,
+    "aborted": false,
+    "interrupted": false,
+    "finished_at": 1797330045.350966,
+    "requests": [
+        {
+            "name": "/jobs",
+            "method": "POST",
+            "last_request_timestamp": 1797330043.980001,
+            "start_time": 1797330034.072703,
+            "num_requests": 9,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 134.62650100700557,
+            "max_response_time": 29.257291927933693,
+            "min_response_time": 11.319165932945907,
+            "total_content_length": 3627,
+            "response_times": {
+                "29": 1,
+                "15": 2,
+                "13": 2,
+                "12": 2,
+                "11": 1,
+                "14": 1
+            },
+            "num_reqs_per_sec": {
+                "1797330034": 2,
+                "1797330036": 1,
+                "1797330037": 1,
+                "1797330038": 1,
+                "1797330040": 1,
+                "1797330041": 1,
+                "1797330042": 1,
+                "1797330043": 1
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/jobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797330045.315087,
+            "start_time": 1797330034.088098,
+            "num_requests": 49,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 659.2245022766292,
+            "max_response_time": 15.812124940566719,
+            "min_response_time": 10.922415996901691,
+            "total_content_length": 4638,
+            "response_times": {
+                "15": 8,
+                "16": 3,
+                "11": 5,
+                "12": 9,
+                "13": 10,
+                "14": 14
+            },
+            "num_reqs_per_sec": {
+                "1797330034": 5,
+                "1797330035": 3,
+                "1797330036": 5,
+                "1797330037": 4,
+                "1797330038": 5,
+                "1797330039": 3,
+                "1797330040": 5,
+                "1797330041": 5,
+                "1797330042": 4,
+                "1797330043": 5,
+                "1797330044": 3,
+                "1797330045": 2
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/blobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797330045.344064,
+            "start_time": 1797330034.943976,
+            "num_requests": 9,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 272.38849829882383,
+            "max_response_time": 35.850708023644984,
+            "min_response_time": 28.002541046589613,
+            "total_content_length": 589824,
+            "response_times": {
+                "36": 1,
+                "30": 3,
+                "28": 1,
+                "29": 3,
+                "32": 1
+            },
+            "num_reqs_per_sec": {
+                "1797330034": 1,
+                "1797330036": 1,
+                "1797330037": 1,
+                "1797330038": 1,
+                "1797330040": 1,
+                "1797330041": 1,
+                "1797330042": 1,
+                "1797330043": 1,
+                "1797330045": 1
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "byte-inversion-text-64k",
+            "method": "JOB",
+            "last_request_timestamp": 1797330045.344378,
+            "start_time": 1797330034.948061,
+            "num_requests": 9,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 11299.961457028985,
+            "max_response_time": 1406.0041670454666,
+            "min_response_time": 904.5667910249904,
+            "total_content_length": 589824,
+            "response_times": {
+                "900": 1,
+                "1400": 5,
+                "1100": 3
+            },
+            "num_reqs_per_sec": {
+                "1797330034": 1,
+                "1797330036": 1,
+                "1797330037": 1,
+                "1797330038": 1,
+                "1797330040": 1,
+                "1797330041": 1,
+                "1797330042": 1,
+                "1797330043": 1,
+                "1797330045": 1
+            },
+            "num_fail_per_sec": {}
+        }
+    ],
+    "errors": {}
+}

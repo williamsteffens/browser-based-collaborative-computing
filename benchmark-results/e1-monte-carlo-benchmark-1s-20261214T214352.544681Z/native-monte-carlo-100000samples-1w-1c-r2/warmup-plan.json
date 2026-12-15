@@ -1,0 +1,49 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "monte-carlo-100000samples",
+        "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+        "args": [
+            "100000",
+            "42"
+        ],
+        "stdin": null,
+        "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt",
+        "work_units": 100000.0,
+        "work_unit": "samples"
+    },
+    "payload": {
+        "module_hash": "ec64be55bc37936f6a4b8865e621266771c90169418f210737db075bc069f60a",
+        "args": [
+            "100000",
+            "42"
+        ],
+        "stdin": null
+    },
+    "experiment": {
+        "repetitions": 5,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1
+        ],
+        "concurrent_clients": [
+            1
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 32,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 1,
+    "browser": "native",
+    "jobs_per_run": null,
+    "duration": 30.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/Users/cmoller/Documents/Projects/browser-based-collaborative-computing/benchmark-results/e1-monte-carlo-benchmark-1s-20261214T214352.544681Z/native-monte-carlo-100000samples-1w-1c-r2/warmup.jsonl",
+    "stats": "/Users/cmoller/Documents/Projects/browser-based-collaborative-computing/benchmark-results/e1-monte-carlo-benchmark-1s-20261214T214352.544681Z/native-monte-carlo-100000samples-1w-1c-r2/warmup-locust.json"
+}

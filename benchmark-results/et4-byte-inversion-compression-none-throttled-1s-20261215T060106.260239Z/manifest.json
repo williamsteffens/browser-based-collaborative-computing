@@ -1,0 +1,464 @@
+{
+    "config": {
+        "name": "et4-byte-inversion-compression-none-throttled-1s",
+        "execution": {
+            "backend": "docker",
+            "docker": {
+                "build": true,
+                "broker_image": "bbcc-benchmark-broker:local",
+                "native_image": "bbcc-benchmark-provider:local",
+                "browser_images": {
+                    "chrome": "selenium/standalone-chrome:4.54.0-20261124",
+                    "firefox": "selenium/standalone-firefox:4.54.0-20261124",
+                    "edge": "selenium/standalone-edge:4.54.0-20261124"
+                },
+                "shm_size": "512m"
+            }
+        },
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker",
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "compression": "none"
+        },
+        "providers": {
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "instances": [],
+            "kind": [
+                "browser",
+                "native"
+            ],
+            "transport": "http-polling",
+            "poll_interval_ms": 1000,
+            "http_client": "fetch",
+            "module_cache": false,
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "chrome_trace": false,
+            "binary": "target/release/provider"
+        },
+        "network": {
+            "rate": "50mbit",
+            "delay_ms": 10.0,
+            "image": "nicolaka/netshoot:v0.13"
+        },
+        "experiment": {
+            "repetitions": 3,
+            "warmup_seconds": 10.0,
+            "workers": [
+                1
+            ],
+            "concurrent_clients": [
+                1
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 32,
+            "duration_seconds": null,
+            "job_timeout_seconds": 120.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "byte-inversion-random-64k",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/random-64k.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/random-64k-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-random-1m",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/random-1m.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/random-1m-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-random-16m",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/random-16m.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/random-16m-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-64k",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text-64k.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text-64k-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-1m",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text-1m.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text-1m-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-text-16m",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/text-16m.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/text-16m-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-64k",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros-64k.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros-64k-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-1m",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros-1m.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros-1m-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            },
+            {
+                "name": "byte-inversion-zeros-16m",
+                "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+                "args": [
+                    "1"
+                ],
+                "stdin": "example-jobs/byte-inversion/rust/build/zeros-16m.bin",
+                "expected_stdout": "example-jobs/byte-inversion/rust/build/zeros-16m-inverted.bin",
+                "work_units": 1,
+                "work_unit": "jobs"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 6.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "c6b4d424321400adb7903d89a665a486a39caf51",
+    "artifact_sha256": {
+        "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm": "c25198c10fd0b76d2da9ced3065bd2cb8096b16ffc9160b4a780b89e3ab4f0d7",
+        "example-jobs/byte-inversion/rust/build/random-64k.bin": "b860946f2bd67943e357437b6d49f7efeb01ed2a5e232a6e494b5d5e24d469a4",
+        "example-jobs/byte-inversion/rust/build/random-64k-inverted.bin": "c63e788bce2e317723717e752e5ca9c6b30417fd7a533a38b8cd654b4a0a02a8",
+        "example-jobs/byte-inversion/rust/build/random-1m.bin": "a783a8570033bda3ebbb102322ce7649519de8262f2fd57ef362acda38dc30eb",
+        "example-jobs/byte-inversion/rust/build/random-1m-inverted.bin": "87fbc4eec3b83e216dcd79b6d2f44e03ab75edb8653902e3663afeed6b52b932",
+        "example-jobs/byte-inversion/rust/build/random-16m.bin": "c59753d88c3b3c2aac654c176d4d84b487d9e3443154c4b7c88ecbcb64f4ada7",
+        "example-jobs/byte-inversion/rust/build/random-16m-inverted.bin": "d29010f084f5f4580ba71a8555e39ccccd303e2207694d78d87663118c4346d8",
+        "example-jobs/byte-inversion/rust/build/text-64k.bin": "ad8263c6a486ca3d1decc32981cdade187d6f77d1fbf37ea5fabf3307510c830",
+        "example-jobs/byte-inversion/rust/build/text-64k-inverted.bin": "c83e0aabbc40743090374c8a6e73a536729fd2ea375ee458774d9de50f38ab98",
+        "example-jobs/byte-inversion/rust/build/text-1m.bin": "5121a8d24c1107d49da791b070b9fbb004344834d8650c1d29959dca63cad92a",
+        "example-jobs/byte-inversion/rust/build/text-1m-inverted.bin": "9a4d83ca96b6b6f5244b48e7003b3c4d31d9f7da2c355426d881d7032103713d",
+        "example-jobs/byte-inversion/rust/build/text-16m.bin": "5f011f9dca9596f5f8807e9ad55fd78c68e13d6aee7ff349753a1c1510875ca2",
+        "example-jobs/byte-inversion/rust/build/text-16m-inverted.bin": "22c7d156bee091f21e2a5eb42cb3c7113efce74efc5ffa6c1297a351c602b10c",
+        "example-jobs/byte-inversion/rust/build/zeros-64k.bin": "de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31",
+        "example-jobs/byte-inversion/rust/build/zeros-64k-inverted.bin": "71189f7fb6aed638640078fba3a35fda6c39c8962e74dcc75935aac948da9063",
+        "example-jobs/byte-inversion/rust/build/zeros-1m.bin": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+        "example-jobs/byte-inversion/rust/build/zeros-1m-inverted.bin": "f5fb04aa5b882706b9309e885f19477261336ef76a150c3b4d3489dfac3953ec",
+        "example-jobs/byte-inversion/rust/build/zeros-16m.bin": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+        "example-jobs/byte-inversion/rust/build/zeros-16m-inverted.bin": "dffab0dd410657cb30c7b2fd7f2586a4792e8472e58882b3532581f8111a646d"
+    },
+    "python": "3.12.16 (main, Dec 11 2026, 14:30:24) [Clang 23.1.3 ]",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "dependencies": {
+        "docker": "7.2.0",
+        "pydantic": "2.14.4",
+        "locust": "2.48.0",
+        "psutil": "7.2.2",
+        "PyYAML": "6.0.4",
+        "selenium": "4.55.0",
+        "prometheus-client": "0.26.0",
+        "websocket-client": "1.9.2"
+    },
+    "started_at": 1797314466.334408,
+    "status": "complete",
+    "docker": {
+        "version": {
+            "Platform": {
+                "Name": "Docker Desktop 4.99.0 (245822)"
+            },
+            "Version": "29.9.3",
+            "ApiVersion": "1.56",
+            "MinAPIVersion": "1.40",
+            "Os": "linux",
+            "Arch": "arm64",
+            "Components": [
+                {
+                    "Name": "Engine",
+                    "Version": "29.9.3",
+                    "Details": {
+                        "ApiVersion": "1.56",
+                        "Arch": "arm64",
+                        "BuildTime": "2026-11-03T21:41:25.000000000+00:00",
+                        "Experimental": "false",
+                        "GitCommit": "70efc0e",
+                        "GoVersion": "go1.26.10",
+                        "KernelVersion": "7.0.14-linuxkit",
+                        "MinAPIVersion": "1.40",
+                        "Module": "github.com/moby/moby/v2",
+                        "ModuleVersion": "v2.0.0+unknown",
+                        "Os": "linux"
+                    }
+                },
+                {
+                    "Name": "containerd",
+                    "Version": "v2.4.2",
+                    "Details": {
+                        "GitCommit": "b7a25261e029d68978bbf290df0a62fc819b3c51"
+                    }
+                },
+                {
+                    "Name": "runc",
+                    "Version": "1.5.2",
+                    "Details": {
+                        "GitCommit": "v1.5.2-0-g29dd3dc2"
+                    }
+                },
+                {
+                    "Name": "docker-init",
+                    "Version": "0.19.0",
+                    "Details": {
+                        "GitCommit": "de40ad0"
+                    }
+                }
+            ],
+            "GitCommit": "70efc0e",
+            "GoVersion": "go1.26.10",
+            "KernelVersion": "7.0.14-linuxkit",
+            "BuildTime": "2026-11-03T21:41:25.000000000+00:00"
+        },
+        "images": {
+            "broker": {
+                "tag": "bbcc-benchmark-broker:local",
+                "id": "sha256:6c059d5261a505bbae1ffdf1bfa5918967d004a7ed962f5e178b9d30b268e81f",
+                "digests": [
+                    "bbcc-benchmark-broker@sha256:6c059d5261a505bbae1ffdf1bfa5918967d004a7ed962f5e178b9d30b268e81f"
+                ]
+            },
+            "native": {
+                "tag": "bbcc-benchmark-provider:local",
+                "id": "sha256:77f10299ef2634aa6aa602b3e947f05532184dde04c9356d94ae322bc6e91f9b",
+                "digests": [
+                    "bbcc-benchmark-provider@sha256:77f10299ef2634aa6aa602b3e947f05532184dde04c9356d94ae322bc6e91f9b"
+                ]
+            },
+            "chrome": {
+                "tag": "selenium/standalone-chrome:4.54.0-20261124",
+                "id": "sha256:fbce10ba3f369aa6d3c122a4cab9b7e72af2e80ac45f5e6c306f05b2ff83e270",
+                "digests": [
+                    "selenium/standalone-chrome@sha256:fbce10ba3f369aa6d3c122a4cab9b7e72af2e80ac45f5e6c306f05b2ff83e270"
+                ]
+            },
+            "netem": {
+                "tag": "nicolaka/netshoot:v0.13",
+                "id": "sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b",
+                "digests": [
+                    "nicolaka/netshoot@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b"
+                ]
+            }
+        },
+        "engine": {
+            "Name": "docker-desktop",
+            "OSType": "linux",
+            "Architecture": "aarch64",
+            "NCPU": 10,
+            "MemTotal": 8319438848,
+            "CgroupVersion": "2",
+            "CgroupDriver": "cgroupfs",
+            "Warnings": null
+        }
+    },
+    "docker_runs": {
+        "chrome-byte-inversion-random-64k-1w-1c-r1": "chrome-byte-inversion-random-64k-1w-1c-r1/containers.json",
+        "native-byte-inversion-random-64k-1w-1c-r1": "native-byte-inversion-random-64k-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-random-64k-1w-1c-r2": "chrome-byte-inversion-random-64k-1w-1c-r2/containers.json",
+        "native-byte-inversion-random-64k-1w-1c-r2": "native-byte-inversion-random-64k-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-random-64k-1w-1c-r3": "chrome-byte-inversion-random-64k-1w-1c-r3/containers.json",
+        "native-byte-inversion-random-64k-1w-1c-r3": "native-byte-inversion-random-64k-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-random-1m-1w-1c-r1": "chrome-byte-inversion-random-1m-1w-1c-r1/containers.json",
+        "native-byte-inversion-random-1m-1w-1c-r1": "native-byte-inversion-random-1m-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-random-1m-1w-1c-r2": "chrome-byte-inversion-random-1m-1w-1c-r2/containers.json",
+        "native-byte-inversion-random-1m-1w-1c-r2": "native-byte-inversion-random-1m-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-random-1m-1w-1c-r3": "chrome-byte-inversion-random-1m-1w-1c-r3/containers.json",
+        "native-byte-inversion-random-1m-1w-1c-r3": "native-byte-inversion-random-1m-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-random-16m-1w-1c-r1": "chrome-byte-inversion-random-16m-1w-1c-r1/containers.json",
+        "native-byte-inversion-random-16m-1w-1c-r1": "native-byte-inversion-random-16m-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-random-16m-1w-1c-r2": "chrome-byte-inversion-random-16m-1w-1c-r2/containers.json",
+        "native-byte-inversion-random-16m-1w-1c-r2": "native-byte-inversion-random-16m-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-random-16m-1w-1c-r3": "chrome-byte-inversion-random-16m-1w-1c-r3/containers.json",
+        "native-byte-inversion-random-16m-1w-1c-r3": "native-byte-inversion-random-16m-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-text-64k-1w-1c-r1": "chrome-byte-inversion-text-64k-1w-1c-r1/containers.json",
+        "native-byte-inversion-text-64k-1w-1c-r1": "native-byte-inversion-text-64k-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-text-64k-1w-1c-r2": "chrome-byte-inversion-text-64k-1w-1c-r2/containers.json",
+        "native-byte-inversion-text-64k-1w-1c-r2": "native-byte-inversion-text-64k-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-text-64k-1w-1c-r3": "chrome-byte-inversion-text-64k-1w-1c-r3/containers.json",
+        "native-byte-inversion-text-64k-1w-1c-r3": "native-byte-inversion-text-64k-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-text-1m-1w-1c-r1": "chrome-byte-inversion-text-1m-1w-1c-r1/containers.json",
+        "native-byte-inversion-text-1m-1w-1c-r1": "native-byte-inversion-text-1m-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-text-1m-1w-1c-r2": "chrome-byte-inversion-text-1m-1w-1c-r2/containers.json",
+        "native-byte-inversion-text-1m-1w-1c-r2": "native-byte-inversion-text-1m-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-text-1m-1w-1c-r3": "chrome-byte-inversion-text-1m-1w-1c-r3/containers.json",
+        "native-byte-inversion-text-1m-1w-1c-r3": "native-byte-inversion-text-1m-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-text-16m-1w-1c-r1": "chrome-byte-inversion-text-16m-1w-1c-r1/containers.json",
+        "native-byte-inversion-text-16m-1w-1c-r1": "native-byte-inversion-text-16m-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-text-16m-1w-1c-r2": "chrome-byte-inversion-text-16m-1w-1c-r2/containers.json",
+        "native-byte-inversion-text-16m-1w-1c-r2": "native-byte-inversion-text-16m-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-text-16m-1w-1c-r3": "chrome-byte-inversion-text-16m-1w-1c-r3/containers.json",
+        "native-byte-inversion-text-16m-1w-1c-r3": "native-byte-inversion-text-16m-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-zeros-64k-1w-1c-r1": "chrome-byte-inversion-zeros-64k-1w-1c-r1/containers.json",
+        "native-byte-inversion-zeros-64k-1w-1c-r1": "native-byte-inversion-zeros-64k-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-zeros-64k-1w-1c-r2": "chrome-byte-inversion-zeros-64k-1w-1c-r2/containers.json",
+        "native-byte-inversion-zeros-64k-1w-1c-r2": "native-byte-inversion-zeros-64k-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-zeros-64k-1w-1c-r3": "chrome-byte-inversion-zeros-64k-1w-1c-r3/containers.json",
+        "native-byte-inversion-zeros-64k-1w-1c-r3": "native-byte-inversion-zeros-64k-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-zeros-1m-1w-1c-r1": "chrome-byte-inversion-zeros-1m-1w-1c-r1/containers.json",
+        "native-byte-inversion-zeros-1m-1w-1c-r1": "native-byte-inversion-zeros-1m-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-zeros-1m-1w-1c-r2": "chrome-byte-inversion-zeros-1m-1w-1c-r2/containers.json",
+        "native-byte-inversion-zeros-1m-1w-1c-r2": "native-byte-inversion-zeros-1m-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-zeros-1m-1w-1c-r3": "chrome-byte-inversion-zeros-1m-1w-1c-r3/containers.json",
+        "native-byte-inversion-zeros-1m-1w-1c-r3": "native-byte-inversion-zeros-1m-1w-1c-r3/containers.json",
+        "chrome-byte-inversion-zeros-16m-1w-1c-r1": "chrome-byte-inversion-zeros-16m-1w-1c-r1/containers.json",
+        "native-byte-inversion-zeros-16m-1w-1c-r1": "native-byte-inversion-zeros-16m-1w-1c-r1/containers.json",
+        "chrome-byte-inversion-zeros-16m-1w-1c-r2": "chrome-byte-inversion-zeros-16m-1w-1c-r2/containers.json",
+        "native-byte-inversion-zeros-16m-1w-1c-r2": "native-byte-inversion-zeros-16m-1w-1c-r2/containers.json",
+        "chrome-byte-inversion-zeros-16m-1w-1c-r3": "chrome-byte-inversion-zeros-16m-1w-1c-r3/containers.json",
+        "native-byte-inversion-zeros-16m-1w-1c-r3": "native-byte-inversion-zeros-16m-1w-1c-r3/containers.json"
+    },
+    "browser_versions": {
+        "chrome-byte-inversion-random-64k-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-64k-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-64k-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-1m-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-1m-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-1m-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-16m-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-16m-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-random-16m-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-64k-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-64k-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-64k-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-1m-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-1m-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-1m-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-16m-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-16m-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-text-16m-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-64k-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-64k-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-64k-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-1m-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-1m-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-1m-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-16m-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-16m-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-byte-inversion-zeros-16m-1w-1c-r3": [
+            "158.0.8127.88"
+        ]
+    },
+    "finished_at": 1797323224.106098
+}

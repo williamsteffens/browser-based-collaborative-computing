@@ -1,0 +1,50 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "byte-inversion-1pass",
+        "module": "example-jobs/byte-inversion/rust/target/wasm32-wasip2/release/byte-inversion.wasm",
+        "args": [
+            "1"
+        ],
+        "stdin": "example-jobs/byte-inversion/rust/build/random-1m.bin",
+        "expected_stdout": "example-jobs/byte-inversion/rust/build/random-1m-inverted.bin",
+        "work_units": 1,
+        "work_unit": "jobs"
+    },
+    "payload": {
+        "module_hash": "c25198c10fd0b76d2da9ced3065bd2cb8096b16ffc9160b4a780b89e3ab4f0d7",
+        "args": [
+            "1"
+        ],
+        "stdin": {
+            "blob_id": "a783a8570033bda3ebbb102322ce7649519de8262f2fd57ef362acda38dc30eb",
+            "size": 1048576
+        }
+    },
+    "experiment": {
+        "repetitions": 5,
+        "warmup_seconds": 30.0,
+        "workers": [
+            1
+        ],
+        "concurrent_clients": [
+            1
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 32,
+        "duration_seconds": null,
+        "job_timeout_seconds": 60.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true
+    },
+    "concurrent_clients": 1,
+    "browser": "chrome",
+    "jobs_per_run": null,
+    "duration": 30.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "/Users/cmoller/Documents/Projects/browser-based-collaborative-computing/benchmark-results/e1-byte-inversion-benchmark-1s-20261214T231154.649916Z/chrome-byte-inversion-1pass-1w-1c-r3/warmup.jsonl",
+    "stats": "/Users/cmoller/Documents/Projects/browser-based-collaborative-computing/benchmark-results/e1-byte-inversion-benchmark-1s-20261214T231154.649916Z/chrome-byte-inversion-1pass-1w-1c-r3/warmup-locust.json"
+}

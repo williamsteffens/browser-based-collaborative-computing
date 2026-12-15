@@ -1,0 +1,125 @@
+{
+    "started_at": 1797297934.1394858,
+    "window_seconds": 4.0552412499673665,
+    "batch_completion_seconds": 4.0552412499673665,
+    "submitted": 32,
+    "aborted": false,
+    "interrupted": false,
+    "finished_at": 1797297938.2540538,
+    "requests": [
+        {
+            "name": "/jobs",
+            "method": "POST",
+            "last_request_timestamp": 1797297938.08516,
+            "start_time": 1797297934.1433442,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 33.20149797946215,
+            "max_response_time": 5.797583027742803,
+            "min_response_time": 0.4991249879822135,
+            "total_content_length": 12896,
+            "response_times": {
+                "3": 1,
+                "2": 1,
+                "1": 28,
+                "6": 1,
+                "0": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297934": 7,
+                "1797297935": 8,
+                "1797297936": 8,
+                "1797297937": 8,
+                "1797297938": 1
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/jobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797297938.193495,
+            "start_time": 1797297934.144025,
+            "num_requests": 101,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 139.2683384474367,
+            "max_response_time": 8.008750039152801,
+            "min_response_time": 0.38308301009237766,
+            "total_content_length": 15877,
+            "response_times": {
+                "1": 80,
+                "2": 11,
+                "8": 2,
+                "4": 2,
+                "0": 2,
+                "6": 2,
+                "3": 1,
+                "5": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297934": 21,
+                "1797297935": 25,
+                "1797297936": 25,
+                "1797297937": 25,
+                "1797297938": 5
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/blobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797297938.1945379,
+            "start_time": 1797297934.324499,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 35.546375438570976,
+            "max_response_time": 1.989249954931438,
+            "min_response_time": 0.7052499568089843,
+            "total_content_length": 2097152,
+            "response_times": {
+                "1": 31,
+                "2": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297934": 6,
+                "1797297935": 8,
+                "1797297936": 8,
+                "1797297937": 8,
+                "1797297938": 2
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "byte-inversion-zeros-64k",
+            "method": "JOB",
+            "last_request_timestamp": 1797297938.1947362,
+            "start_time": 1797297934.3249931,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 4051.735834684223,
+            "max_response_time": 184.90466696675867,
+            "min_response_time": 104.78241695091128,
+            "total_content_length": 2097152,
+            "response_times": {
+                "180": 1,
+                "110": 8,
+                "120": 16,
+                "130": 2,
+                "100": 1,
+                "170": 4
+            },
+            "num_reqs_per_sec": {
+                "1797297934": 6,
+                "1797297935": 8,
+                "1797297936": 8,
+                "1797297937": 8,
+                "1797297938": 2
+            },
+            "num_fail_per_sec": {}
+        }
+    ],
+    "errors": {}
+}

@@ -1,0 +1,127 @@
+{
+    "started_at": 1797297438.301826,
+    "window_seconds": 3.9773569999961182,
+    "batch_completion_seconds": 3.9773569999961182,
+    "submitted": 32,
+    "aborted": false,
+    "interrupted": false,
+    "finished_at": 1797297442.333798,
+    "requests": [
+        {
+            "name": "/jobs",
+            "method": "POST",
+            "last_request_timestamp": 1797297442.152394,
+            "start_time": 1797297438.3056252,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 28.619791963137686,
+            "max_response_time": 3.3487919718027115,
+            "min_response_time": 0.4967499990016222,
+            "total_content_length": 12960,
+            "response_times": {
+                "3": 1,
+                "1": 30,
+                "0": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297438": 6,
+                "1797297439": 8,
+                "1797297440": 8,
+                "1797297441": 8,
+                "1797297442": 2
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/jobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797297442.269282,
+            "start_time": 1797297438.306289,
+            "num_requests": 97,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 101.60925006493926,
+            "max_response_time": 5.524042062461376,
+            "min_response_time": 0.3814590163528919,
+            "total_content_length": 15914,
+            "response_times": {
+                "1": 82,
+                "4": 1,
+                "6": 1,
+                "2": 3,
+                "0": 7,
+                "3": 3
+            },
+            "num_reqs_per_sec": {
+                "1797297438": 17,
+                "1797297439": 24,
+                "1797297440": 24,
+                "1797297441": 25,
+                "1797297442": 7
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/blobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797297442.27887,
+            "start_time": 1797297438.4169579,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 176.16954410914332,
+            "max_response_time": 9.990917053073645,
+            "min_response_time": 3.3005420118570328,
+            "total_content_length": 33554432,
+            "response_times": {
+                "5": 6,
+                "10": 2,
+                "4": 13,
+                "8": 3,
+                "9": 2,
+                "3": 2,
+                "7": 3,
+                "6": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297438": 5,
+                "1797297439": 8,
+                "1797297440": 8,
+                "1797297441": 8,
+                "1797297442": 3
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "byte-inversion-text-1m",
+            "method": "JOB",
+            "last_request_timestamp": 1797297442.2792041,
+            "start_time": 1797297438.4173892,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 3974.153957213275,
+            "max_response_time": 180.1839160034433,
+            "min_response_time": 68.25645896606147,
+            "total_content_length": 33554432,
+            "response_times": {
+                "120": 20,
+                "140": 1,
+                "130": 7,
+                "110": 1,
+                "180": 2,
+                "68": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297438": 5,
+                "1797297439": 8,
+                "1797297440": 8,
+                "1797297441": 8,
+                "1797297442": 3
+            },
+            "num_fail_per_sec": {}
+        }
+    ],
+    "errors": {}
+}

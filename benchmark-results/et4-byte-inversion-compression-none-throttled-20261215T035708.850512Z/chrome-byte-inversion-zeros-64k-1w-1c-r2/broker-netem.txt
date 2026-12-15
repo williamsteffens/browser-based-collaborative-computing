@@ -1,0 +1,1 @@
+qdisc netem 804d: root refcnt 11 limit 1000 delay 10ms rate 50Mbit seed 13634057574398652969

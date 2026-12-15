@@ -1,0 +1,357 @@
+{
+    "config": {
+        "name": "e1-monte-carlo-benchmark-1s",
+        "execution": {
+            "backend": "docker",
+            "docker": {
+                "build": true,
+                "broker_image": "bbcc-benchmark-broker:local",
+                "native_image": "bbcc-benchmark-provider:local",
+                "browser_images": {
+                    "chrome": "selenium/standalone-chrome:4.54.0-20261124",
+                    "firefox": "selenium/standalone-firefox:4.54.0-20261124",
+                    "edge": "selenium/standalone-edge:4.54.0-20261124"
+                },
+                "shm_size": "512m"
+            }
+        },
+        "broker": {
+            "url": "http://127.0.0.1:42069",
+            "managed": true,
+            "bind_host": "127.0.0.1",
+            "binary": "target/release/broker",
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "compression": "none"
+        },
+        "providers": {
+            "resources": {
+                "cpus": null,
+                "memory": null,
+                "cpuset_cpus": null
+            },
+            "instances": [],
+            "kind": [
+                "browser",
+                "native"
+            ],
+            "transport": "http-polling",
+            "poll_interval_ms": 1000,
+            "http_client": "fetch",
+            "module_cache": false,
+            "browsers": [
+                "chrome"
+            ],
+            "grid_url": null,
+            "broker_url": null,
+            "browser_binary": null,
+            "browser_arguments": [],
+            "headless": true,
+            "chrome_trace": false,
+            "binary": "target/release/provider"
+        },
+        "network": {
+            "rate": null,
+            "delay_ms": null,
+            "image": "nicolaka/netshoot:v0.13"
+        },
+        "experiment": {
+            "repetitions": 5,
+            "warmup_seconds": 30.0,
+            "workers": [
+                1
+            ],
+            "concurrent_clients": [
+                1
+            ],
+            "load_model": "closed_loop",
+            "jobs_per_run": 32,
+            "duration_seconds": null,
+            "job_timeout_seconds": 60.0,
+            "status_poll_interval_ms": 250,
+            "continue_on_job_failure": true
+        },
+        "tasks": [
+            {
+                "name": "monte-carlo-100000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [
+                    "100000",
+                    "42"
+                ],
+                "stdin": null,
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000.txt",
+                "work_units": 100000.0,
+                "work_unit": "samples"
+            },
+            {
+                "name": "monte-carlo-1000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [
+                    "1000000",
+                    "42"
+                ],
+                "stdin": null,
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-1000000.txt",
+                "work_units": 1000000.0,
+                "work_unit": "samples"
+            },
+            {
+                "name": "monte-carlo-10000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [
+                    "10000000",
+                    "42"
+                ],
+                "stdin": null,
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-10000000.txt",
+                "work_units": 10000000.0,
+                "work_unit": "samples"
+            },
+            {
+                "name": "monte-carlo-100000000samples",
+                "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+                "args": [
+                    "100000000",
+                    "42"
+                ],
+                "stdin": null,
+                "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000000.txt",
+                "work_units": 100000000.0,
+                "work_unit": "samples"
+            }
+        ],
+        "measurement": {
+            "include_uploads": false,
+            "include_output_download": true
+        },
+        "monitoring": {
+            "host": "0.0.0.0",
+            "port": 9464,
+            "interval_seconds": 2.0,
+            "final_scrape_seconds": 6.0
+        },
+        "output": {
+            "directory": "benchmark-results"
+        }
+    },
+    "git_revision": "c6b4d424321400adb7903d89a665a486a39caf51",
+    "artifact_sha256": {
+        "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm": "ec64be55bc37936f6a4b8865e621266771c90169418f210737db075bc069f60a",
+        "example-jobs/monte-carlo/rust/build/expected-100000.txt": "030e53c14438674405796126bd608f69262d4a9e0839262f33a128c109631d19",
+        "example-jobs/monte-carlo/rust/build/expected-1000000.txt": "802445c3cd5484632e98cfd8f036a106f184da6c339a989bdc897a667494277e",
+        "example-jobs/monte-carlo/rust/build/expected-10000000.txt": "cd2bf184ad57903a15c5de5e8542d0346b5e93e4976b788ab00156b8635bae98",
+        "example-jobs/monte-carlo/rust/build/expected-100000000.txt": "2beae7aad3253f0f78e72790d62725edddf9c170d903a6d21de4fb8396c1f7d8"
+    },
+    "python": "3.12.16 (main, Dec 11 2026, 14:30:24) [Clang 23.1.3 ]",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "dependencies": {
+        "websocket-client": "1.9.2",
+        "PyYAML": "6.0.4",
+        "docker": "7.2.0",
+        "selenium": "4.55.0",
+        "prometheus-client": "0.26.0",
+        "pydantic": "2.14.4",
+        "locust": "2.48.0",
+        "psutil": "7.2.2"
+    },
+    "started_at": 1797284632.5676868,
+    "status": "complete",
+    "docker": {
+        "version": {
+            "Platform": {
+                "Name": "Docker Desktop 4.99.0 (245822)"
+            },
+            "Version": "29.9.3",
+            "ApiVersion": "1.56",
+            "MinAPIVersion": "1.40",
+            "Os": "linux",
+            "Arch": "arm64",
+            "Components": [
+                {
+                    "Name": "Engine",
+                    "Version": "29.9.3",
+                    "Details": {
+                        "ApiVersion": "1.56",
+                        "Arch": "arm64",
+                        "BuildTime": "2026-11-03T21:41:25.000000000+00:00",
+                        "Experimental": "false",
+                        "GitCommit": "70efc0e",
+                        "GoVersion": "go1.26.10",
+                        "KernelVersion": "7.0.14-linuxkit",
+                        "MinAPIVersion": "1.40",
+                        "Module": "github.com/moby/moby/v2",
+                        "ModuleVersion": "v2.0.0+unknown",
+                        "Os": "linux"
+                    }
+                },
+                {
+                    "Name": "containerd",
+                    "Version": "v2.4.2",
+                    "Details": {
+                        "GitCommit": "b7a25261e029d68978bbf290df0a62fc819b3c51"
+                    }
+                },
+                {
+                    "Name": "runc",
+                    "Version": "1.5.2",
+                    "Details": {
+                        "GitCommit": "v1.5.2-0-g29dd3dc2"
+                    }
+                },
+                {
+                    "Name": "docker-init",
+                    "Version": "0.19.0",
+                    "Details": {
+                        "GitCommit": "de40ad0"
+                    }
+                }
+            ],
+            "GitCommit": "70efc0e",
+            "GoVersion": "go1.26.10",
+            "KernelVersion": "7.0.14-linuxkit",
+            "BuildTime": "2026-11-03T21:41:25.000000000+00:00"
+        },
+        "images": {
+            "broker": {
+                "tag": "bbcc-benchmark-broker:local",
+                "id": "sha256:6c059d5261a505bbae1ffdf1bfa5918967d004a7ed962f5e178b9d30b268e81f",
+                "digests": [
+                    "bbcc-benchmark-broker@sha256:6c059d5261a505bbae1ffdf1bfa5918967d004a7ed962f5e178b9d30b268e81f"
+                ]
+            },
+            "native": {
+                "tag": "bbcc-benchmark-provider:local",
+                "id": "sha256:77f10299ef2634aa6aa602b3e947f05532184dde04c9356d94ae322bc6e91f9b",
+                "digests": [
+                    "bbcc-benchmark-provider@sha256:77f10299ef2634aa6aa602b3e947f05532184dde04c9356d94ae322bc6e91f9b"
+                ]
+            },
+            "chrome": {
+                "tag": "selenium/standalone-chrome:4.54.0-20261124",
+                "id": "sha256:fbce10ba3f369aa6d3c122a4cab9b7e72af2e80ac45f5e6c306f05b2ff83e270",
+                "digests": [
+                    "selenium/standalone-chrome@sha256:fbce10ba3f369aa6d3c122a4cab9b7e72af2e80ac45f5e6c306f05b2ff83e270"
+                ]
+            }
+        },
+        "engine": {
+            "Name": "docker-desktop",
+            "OSType": "linux",
+            "Architecture": "aarch64",
+            "NCPU": 10,
+            "MemTotal": 8319438848,
+            "CgroupVersion": "2",
+            "CgroupDriver": "cgroupfs",
+            "Warnings": null
+        }
+    },
+    "docker_runs": {
+        "chrome-monte-carlo-100000samples-1w-1c-r1": "chrome-monte-carlo-100000samples-1w-1c-r1/containers.json",
+        "native-monte-carlo-100000samples-1w-1c-r1": "native-monte-carlo-100000samples-1w-1c-r1/containers.json",
+        "chrome-monte-carlo-100000samples-1w-1c-r2": "chrome-monte-carlo-100000samples-1w-1c-r2/containers.json",
+        "native-monte-carlo-100000samples-1w-1c-r2": "native-monte-carlo-100000samples-1w-1c-r2/containers.json",
+        "chrome-monte-carlo-100000samples-1w-1c-r3": "chrome-monte-carlo-100000samples-1w-1c-r3/containers.json",
+        "native-monte-carlo-100000samples-1w-1c-r3": "native-monte-carlo-100000samples-1w-1c-r3/containers.json",
+        "chrome-monte-carlo-100000samples-1w-1c-r4": "chrome-monte-carlo-100000samples-1w-1c-r4/containers.json",
+        "native-monte-carlo-100000samples-1w-1c-r4": "native-monte-carlo-100000samples-1w-1c-r4/containers.json",
+        "chrome-monte-carlo-100000samples-1w-1c-r5": "chrome-monte-carlo-100000samples-1w-1c-r5/containers.json",
+        "native-monte-carlo-100000samples-1w-1c-r5": "native-monte-carlo-100000samples-1w-1c-r5/containers.json",
+        "chrome-monte-carlo-1000000samples-1w-1c-r1": "chrome-monte-carlo-1000000samples-1w-1c-r1/containers.json",
+        "native-monte-carlo-1000000samples-1w-1c-r1": "native-monte-carlo-1000000samples-1w-1c-r1/containers.json",
+        "chrome-monte-carlo-1000000samples-1w-1c-r2": "chrome-monte-carlo-1000000samples-1w-1c-r2/containers.json",
+        "native-monte-carlo-1000000samples-1w-1c-r2": "native-monte-carlo-1000000samples-1w-1c-r2/containers.json",
+        "chrome-monte-carlo-1000000samples-1w-1c-r3": "chrome-monte-carlo-1000000samples-1w-1c-r3/containers.json",
+        "native-monte-carlo-1000000samples-1w-1c-r3": "native-monte-carlo-1000000samples-1w-1c-r3/containers.json",
+        "chrome-monte-carlo-1000000samples-1w-1c-r4": "chrome-monte-carlo-1000000samples-1w-1c-r4/containers.json",
+        "native-monte-carlo-1000000samples-1w-1c-r4": "native-monte-carlo-1000000samples-1w-1c-r4/containers.json",
+        "chrome-monte-carlo-1000000samples-1w-1c-r5": "chrome-monte-carlo-1000000samples-1w-1c-r5/containers.json",
+        "native-monte-carlo-1000000samples-1w-1c-r5": "native-monte-carlo-1000000samples-1w-1c-r5/containers.json",
+        "chrome-monte-carlo-10000000samples-1w-1c-r1": "chrome-monte-carlo-10000000samples-1w-1c-r1/containers.json",
+        "native-monte-carlo-10000000samples-1w-1c-r1": "native-monte-carlo-10000000samples-1w-1c-r1/containers.json",
+        "chrome-monte-carlo-10000000samples-1w-1c-r2": "chrome-monte-carlo-10000000samples-1w-1c-r2/containers.json",
+        "native-monte-carlo-10000000samples-1w-1c-r2": "native-monte-carlo-10000000samples-1w-1c-r2/containers.json",
+        "chrome-monte-carlo-10000000samples-1w-1c-r3": "chrome-monte-carlo-10000000samples-1w-1c-r3/containers.json",
+        "native-monte-carlo-10000000samples-1w-1c-r3": "native-monte-carlo-10000000samples-1w-1c-r3/containers.json",
+        "chrome-monte-carlo-10000000samples-1w-1c-r4": "chrome-monte-carlo-10000000samples-1w-1c-r4/containers.json",
+        "native-monte-carlo-10000000samples-1w-1c-r4": "native-monte-carlo-10000000samples-1w-1c-r4/containers.json",
+        "chrome-monte-carlo-10000000samples-1w-1c-r5": "chrome-monte-carlo-10000000samples-1w-1c-r5/containers.json",
+        "native-monte-carlo-10000000samples-1w-1c-r5": "native-monte-carlo-10000000samples-1w-1c-r5/containers.json",
+        "chrome-monte-carlo-100000000samples-1w-1c-r1": "chrome-monte-carlo-100000000samples-1w-1c-r1/containers.json",
+        "native-monte-carlo-100000000samples-1w-1c-r1": "native-monte-carlo-100000000samples-1w-1c-r1/containers.json",
+        "chrome-monte-carlo-100000000samples-1w-1c-r2": "chrome-monte-carlo-100000000samples-1w-1c-r2/containers.json",
+        "native-monte-carlo-100000000samples-1w-1c-r2": "native-monte-carlo-100000000samples-1w-1c-r2/containers.json",
+        "chrome-monte-carlo-100000000samples-1w-1c-r3": "chrome-monte-carlo-100000000samples-1w-1c-r3/containers.json",
+        "native-monte-carlo-100000000samples-1w-1c-r3": "native-monte-carlo-100000000samples-1w-1c-r3/containers.json",
+        "chrome-monte-carlo-100000000samples-1w-1c-r4": "chrome-monte-carlo-100000000samples-1w-1c-r4/containers.json",
+        "native-monte-carlo-100000000samples-1w-1c-r4": "native-monte-carlo-100000000samples-1w-1c-r4/containers.json",
+        "chrome-monte-carlo-100000000samples-1w-1c-r5": "chrome-monte-carlo-100000000samples-1w-1c-r5/containers.json",
+        "native-monte-carlo-100000000samples-1w-1c-r5": "native-monte-carlo-100000000samples-1w-1c-r5/containers.json"
+    },
+    "browser_versions": {
+        "chrome-monte-carlo-100000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-1000000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-10000000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r1": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r2": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r3": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r4": [
+            "158.0.8127.88"
+        ],
+        "chrome-monte-carlo-100000000samples-1w-1c-r5": [
+            "158.0.8127.88"
+        ]
+    },
+    "finished_at": 1797287888.098867
+}

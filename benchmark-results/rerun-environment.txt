@@ -1,0 +1,39 @@
+started: 2026-12-14T21:09:28Z
+commit: c6b4d424321400adb7903d89a665a486a39caf51 (uncommitted config changes: 12)
+host: macOS 26.7.3, Apple M5, 10 cores, 16 GiB RAM
+docker: engine 29.9.3, Docker Desktop, VM 10 CPUs, 8319438848 bytes, kernel 7.0.14-linuxkit, arch aarch64
+python: Python 3.12.16
+finished: 2026-12-15T11:26:55Z
+
+Uncommitted config changes at start: EC1 and ET3 switched to the Docker
+backend, plus the eight *_1s variants. All are committed together with
+these results.
+
+Configs run sequentially in this order (local time, UTC+1):
+  e1_monte_carlo                      2026-12-14 22:09-22:43
+  e1_monte_carlo_1s                   22:43-23:38
+  e1_byte_inversion                   23:38-00:11
+  e1_byte_inversion_1s                00:11-01:05
+  et3 (http-polling, websocket, both) 01:05-02:04
+  et4_compression_none                02:04-02:32
+  et4_compression_none_1s             02:32-03:26
+  et4_compression_gzip                03:26-03:59
+  et4_compression_gzip_1s             03:59-04:57
+  et4_compression_none_throttled      04:57-07:01
+  et4_compression_none_throttled_1s   07:01-09:27
+  et4_compression_gzip_throttled_1s   10:30-12:26
+  et4_compression_gzip_throttled      2026-12-15 19:38-21:08 (see below)
+
+Power: the Mac was on battery (not AC) during parts of the run, per
+`pmset -g log`: 2026-12-14 22:01-23:44 (EC1 Monte Carlo, both polling
+variants) and 2026-12-15 07:48-12:26 (et4_compression_none_throttled_1s
+from 07:48, all of et4_compression_gzip_throttled_1s). The machine did not
+sleep during any of the committed runs and all their jobs succeeded.
+
+et4_compression_gzip_throttled was run three times. The first attempt
+(09:27) failed on a Docker API read timeout while removing the netem
+sidecar; the client timeout was raised from 15 s to 120 s. The second
+(12:27) completed but the Mac hit 1% battery and was forced to sleep
+13:22-16:17, invalidating one repetition. The committed result is the third
+run (19:38-21:08), on battery 19:38-20:00 and on AC afterwards, without
+sleep; all 54 measurements succeeded.

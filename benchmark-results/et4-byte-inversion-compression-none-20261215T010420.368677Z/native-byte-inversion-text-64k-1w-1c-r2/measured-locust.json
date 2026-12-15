@@ -1,0 +1,125 @@
+{
+    "started_at": 1797297318.106271,
+    "window_seconds": 4.064806499984115,
+    "batch_completion_seconds": 4.064806499984115,
+    "submitted": 32,
+    "aborted": false,
+    "interrupted": false,
+    "finished_at": 1797297322.2300348,
+    "requests": [
+        {
+            "name": "/jobs",
+            "method": "POST",
+            "last_request_timestamp": 1797297322.056133,
+            "start_time": 1797297318.1100411,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 28.67766807321459,
+            "max_response_time": 3.3210410038009286,
+            "min_response_time": 0.4755419213324785,
+            "total_content_length": 12896,
+            "response_times": {
+                "3": 2,
+                "1": 27,
+                "0": 3
+            },
+            "num_reqs_per_sec": {
+                "1797297318": 7,
+                "1797297319": 8,
+                "1797297320": 8,
+                "1797297321": 8,
+                "1797297322": 1
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/jobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797297322.1697059,
+            "start_time": 1797297318.110688,
+            "num_requests": 100,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 162.3425460420549,
+            "max_response_time": 14.755875105038285,
+            "min_response_time": 0.372708891518414,
+            "total_content_length": 15851,
+            "response_times": {
+                "1": 82,
+                "2": 6,
+                "14": 1,
+                "15": 1,
+                "10": 2,
+                "5": 2,
+                "0": 3,
+                "3": 2,
+                "4": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297318": 21,
+                "1797297319": 25,
+                "1797297320": 25,
+                "1797297321": 25,
+                "1797297322": 4
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/blobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797297322.1708531,
+            "start_time": 1797297318.270807,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 35.209708265028894,
+            "max_response_time": 1.819250057451427,
+            "min_response_time": 0.684875063598156,
+            "total_content_length": 2097152,
+            "response_times": {
+                "1": 31,
+                "2": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297318": 6,
+                "1797297319": 8,
+                "1797297320": 8,
+                "1797297321": 8,
+                "1797297322": 2
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "byte-inversion-text-64k",
+            "method": "JOB",
+            "last_request_timestamp": 1797297322.171098,
+            "start_time": 1797297318.271157,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 4061.4577069645748,
+            "max_response_time": 177.6087919715792,
+            "min_response_time": 110.34570808988065,
+            "total_content_length": 2097152,
+            "response_times": {
+                "160": 1,
+                "140": 1,
+                "130": 7,
+                "120": 14,
+                "170": 2,
+                "110": 6,
+                "180": 1
+            },
+            "num_reqs_per_sec": {
+                "1797297318": 6,
+                "1797297319": 8,
+                "1797297320": 8,
+                "1797297321": 8,
+                "1797297322": 2
+            },
+            "num_fail_per_sec": {}
+        }
+    ],
+    "errors": {}
+}

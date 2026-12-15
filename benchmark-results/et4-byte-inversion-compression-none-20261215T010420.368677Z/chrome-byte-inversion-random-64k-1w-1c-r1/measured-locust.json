@@ -1,0 +1,125 @@
+{
+    "started_at": 1797296675.173594,
+    "window_seconds": 6.204798332997598,
+    "batch_completion_seconds": 6.204798332997598,
+    "submitted": 32,
+    "aborted": false,
+    "interrupted": false,
+    "finished_at": 1797296681.438604,
+    "requests": [
+        {
+            "name": "/jobs",
+            "method": "POST",
+            "last_request_timestamp": 1797296681.1568902,
+            "start_time": 1797296675.177567,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 26.484331116080284,
+            "max_response_time": 4.008375108242035,
+            "min_response_time": 0.48291601706296206,
+            "total_content_length": 12896,
+            "response_times": {
+                "4": 2,
+                "1": 29,
+                "0": 1
+            },
+            "num_reqs_per_sec": {
+                "1797296675": 5,
+                "1797296676": 5,
+                "1797296677": 5,
+                "1797296678": 5,
+                "1797296679": 5,
+                "1797296680": 6,
+                "1797296681": 1
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/jobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797296681.3772779,
+            "start_time": 1797296675.178187,
+            "num_requests": 141,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 142.54004321992397,
+            "max_response_time": 3.773833974264562,
+            "min_response_time": 0.43474999256432056,
+            "total_content_length": 17240,
+            "response_times": {
+                "1": 123,
+                "2": 9,
+                "0": 8,
+                "4": 1
+            },
+            "num_reqs_per_sec": {
+                "1797296675": 19,
+                "1797296676": 22,
+                "1797296677": 23,
+                "1797296678": 23,
+                "1797296679": 23,
+                "1797296680": 23,
+                "1797296681": 8
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/blobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797296681.378209,
+            "start_time": 1797296675.352396,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 27.97900279983878,
+            "max_response_time": 1.3263339642435312,
+            "min_response_time": 0.6995419971644878,
+            "total_content_length": 2097152,
+            "response_times": {
+                "1": 32
+            },
+            "num_reqs_per_sec": {
+                "1797296675": 4,
+                "1797296676": 5,
+                "1797296677": 5,
+                "1797296678": 5,
+                "1797296679": 5,
+                "1797296680": 6,
+                "1797296681": 2
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "byte-inversion-random-64k",
+            "method": "JOB",
+            "last_request_timestamp": 1797296681.378417,
+            "start_time": 1797296675.3526459,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 6201.744331046939,
+            "max_response_time": 233.55341609567404,
+            "min_response_time": 160.52566596772522,
+            "total_content_length": 2097152,
+            "response_times": {
+                "180": 5,
+                "230": 8,
+                "220": 5,
+                "160": 3,
+                "170": 11
+            },
+            "num_reqs_per_sec": {
+                "1797296675": 4,
+                "1797296676": 5,
+                "1797296677": 5,
+                "1797296678": 5,
+                "1797296679": 5,
+                "1797296680": 6,
+                "1797296681": 2
+            },
+            "num_fail_per_sec": {}
+        }
+    ],
+    "errors": {}
+}

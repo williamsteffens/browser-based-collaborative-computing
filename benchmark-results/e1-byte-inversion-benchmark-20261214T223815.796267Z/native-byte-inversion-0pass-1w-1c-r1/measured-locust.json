@@ -1,0 +1,127 @@
+{
+    "started_at": 1797287980.2906759,
+    "window_seconds": 4.077137374901213,
+    "batch_completion_seconds": 4.077137374901213,
+    "submitted": 32,
+    "aborted": false,
+    "interrupted": false,
+    "finished_at": 1797287984.4188108,
+    "requests": [
+        {
+            "name": "/jobs",
+            "method": "POST",
+            "last_request_timestamp": 1797287984.2509959,
+            "start_time": 1797287980.294915,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 29.348879237659276,
+            "max_response_time": 3.7928330712020397,
+            "min_response_time": 0.5295409355312586,
+            "total_content_length": 12960,
+            "response_times": {
+                "4": 1,
+                "1": 31
+            },
+            "num_reqs_per_sec": {
+                "1797287980": 6,
+                "1797287981": 8,
+                "1797287982": 8,
+                "1797287983": 8,
+                "1797287984": 2
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/jobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797287984.3581,
+            "start_time": 1797287980.296318,
+            "num_requests": 102,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 136.49366481695324,
+            "max_response_time": 8.544875076040626,
+            "min_response_time": 0.3862499725073576,
+            "total_content_length": 15958,
+            "response_times": {
+                "1": 84,
+                "5": 2,
+                "2": 4,
+                "3": 3,
+                "7": 1,
+                "0": 5,
+                "4": 1,
+                "6": 1,
+                "9": 1
+            },
+            "num_reqs_per_sec": {
+                "1797287980": 18,
+                "1797287981": 25,
+                "1797287982": 25,
+                "1797287983": 25,
+                "1797287984": 9
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "/blobs/{id}",
+            "method": "GET",
+            "last_request_timestamp": 1797287984.3674629,
+            "start_time": 1797287980.475803,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 183.36529354564846,
+            "max_response_time": 10.487459017895162,
+            "min_response_time": 3.340165945701301,
+            "total_content_length": 33554432,
+            "response_times": {
+                "7": 2,
+                "9": 3,
+                "4": 14,
+                "10": 3,
+                "5": 5,
+                "3": 2,
+                "8": 3
+            },
+            "num_reqs_per_sec": {
+                "1797287980": 5,
+                "1797287981": 8,
+                "1797287982": 8,
+                "1797287983": 8,
+                "1797287984": 3
+            },
+            "num_fail_per_sec": {}
+        },
+        {
+            "name": "byte-inversion-0pass",
+            "method": "JOB",
+            "last_request_timestamp": 1797287984.367821,
+            "start_time": 1797287980.4763908,
+            "num_requests": 32,
+            "num_none_requests": 0,
+            "num_failures": 0,
+            "total_response_time": 4073.77908192575,
+            "max_response_time": 185.1717500248924,
+            "min_response_time": 108.27062500175089,
+            "total_content_length": 33554432,
+            "response_times": {
+                "190": 1,
+                "120": 17,
+                "110": 9,
+                "170": 2,
+                "180": 3
+            },
+            "num_reqs_per_sec": {
+                "1797287980": 5,
+                "1797287981": 8,
+                "1797287982": 8,
+                "1797287983": 8,
+                "1797287984": 3
+            },
+            "num_fail_per_sec": {}
+        }
+    ],
+    "errors": {}
+}
