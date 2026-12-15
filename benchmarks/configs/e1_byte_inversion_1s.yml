@@ -1,0 +1,63 @@
+# 1 s polling variant of e1_byte_inversion.yml; everything else is identical.
+name: e1-byte-inversion-benchmark-1s
+
+execution:
+  backend: docker
+
+experiment:
+  repetitions: 5
+  warmup_seconds: 30
+  workers: [1]
+  concurrent_clients: [1]
+  load_model: closed_loop
+  continue_on_job_failure: true
+  jobs_per_run: 32
+  job_timeout_seconds: 60
+  # Default polling (1 s provider, 250 ms status), as in the other experiments.
+  status_poll_interval_ms: 250
+
+broker:
+  url: http://127.0.0.1:42069
+  managed: true
+
+providers:
+  kind: [browser, native]
+  transport: http-polling
+  poll_interval_ms: 1000
+  browsers: [chrome]
+  headless: true
+
+tasks:
+  # Fixed payload; vary processing work without changing transfer volume.
+  # Zero is a pass-through baseline; one pass is the data-intensive case.
+  - name:
+        - byte-inversion-0pass
+        - byte-inversion-1pass
+        - byte-inversion-10pass
+        - byte-inversion-100pass
+    module: "example-jobs/byte-inversion/rust/target/\
+      wasm32-wasip2/release/byte-inversion.wasm"
+    args:
+        - ["0"]
+        - ["1"]
+        - ["10"]
+        - ["100"]
+    stdin: example-jobs/byte-inversion/rust/build/random-1m.bin
+    expected_stdout:
+      - example-jobs/byte-inversion/rust/build/random-1m.bin
+      - example-jobs/byte-inversion/rust/build/random-1m-inverted.bin
+      - example-jobs/byte-inversion/rust/build/random-1m.bin
+      - example-jobs/byte-inversion/rust/build/random-1m.bin
+
+measurement:
+  include_uploads: false
+  include_output_download: true
+
+monitoring:
+  host: 0.0.0.0
+  port: 9464
+  interval_seconds: 2
+  final_scrape_seconds: 6
+
+output:
+  directory: benchmark-results

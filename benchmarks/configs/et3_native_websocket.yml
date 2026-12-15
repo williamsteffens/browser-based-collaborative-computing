@@ -4,6 +4,9 @@
 # job; modules and blobs still move over HTTP with either transport.
 name: et3-native-websocket
 
+execution:
+  backend: docker
+
 experiment:
   repetitions: 3
   warmup_seconds: 10

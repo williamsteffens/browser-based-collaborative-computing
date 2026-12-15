@@ -1,5 +1,8 @@
 name: e1-byte-inversion-benchmark
 
+execution:
+  backend: docker
+
 experiment:
   repetitions: 5
   warmup_seconds: 30

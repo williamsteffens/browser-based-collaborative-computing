@@ -28,7 +28,7 @@ def prepare_docker(config, directory):
     """Resolve every image before any run or measurement begins."""
     import docker
 
-    client = docker.from_env(timeout=15)
+    client = docker.from_env(timeout=120)
     try:
         if not client.api.base_url.startswith((
             "http+docker://", "http://localhost:", "http://127.0.0.1:",

@@ -1,0 +1,68 @@
+# 1 s polling variant of e1_monte_carlo.yml; everything else is identical.
+name: e1-monte-carlo-benchmark-1s
+
+execution:
+    backend: docker
+
+experiment:
+    repetitions: 5
+    warmup_seconds: 30
+    workers: [1]
+    concurrent_clients: [1]
+    load_model: closed_loop
+    continue_on_job_failure: true
+    jobs_per_run: 32
+    job_timeout_seconds: 60
+    # Default polling (1 s provider, 250 ms status), as in the other experiments.
+    status_poll_interval_ms: 250
+
+broker:
+    url: http://127.0.0.1:42069
+    managed: true
+
+providers:
+    kind: [browser, native]
+    transport: http-polling
+    poll_interval_ms: 1000
+    browsers: [chrome]
+    headless: true
+
+tasks:
+    # Increase processing while keeping the seed and output size fixed.
+    # SAMPLES SEED are supplied through command-line arguments.
+    - name:
+          - monte-carlo-100000samples
+          - monte-carlo-1000000samples
+          - monte-carlo-10000000samples
+          - monte-carlo-100000000samples
+      module: "example-jobs/monte-carlo/rust/target/\
+          wasm32-wasip2/release/monte-carlo.wasm"
+      args:
+          - ["100000", "42"]
+          - ["1000000", "42"]
+          - ["10000000", "42"]
+          - ["100000000", "42"]
+      work_units:
+          - 100000
+          - 1000000
+          - 10000000
+          - 100000000
+      work_unit: samples
+      expected_stdout:
+          - example-jobs/monte-carlo/rust/build/expected-100000.txt
+          - example-jobs/monte-carlo/rust/build/expected-1000000.txt
+          - example-jobs/monte-carlo/rust/build/expected-10000000.txt
+          - example-jobs/monte-carlo/rust/build/expected-100000000.txt
+
+measurement:
+    include_uploads: false
+    include_output_download: true
+
+monitoring:
+    host: 0.0.0.0
+    port: 9464
+    interval_seconds: 2
+    final_scrape_seconds: 6
+
+output:
+    directory: benchmark-results

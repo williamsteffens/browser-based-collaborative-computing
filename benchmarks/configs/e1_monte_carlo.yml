@@ -1,5 +1,8 @@
 name: e1-monte-carlo-benchmark
 
+execution:
+    backend: docker
+
 experiment:
     repetitions: 5
     warmup_seconds: 30
