@@ -2710,6 +2710,7 @@ dependencies = [
 name = "scheduler"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "protocol",
  "serde_json",
  "uuid",

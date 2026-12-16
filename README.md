@@ -97,6 +97,15 @@ Run only the runtime benchmarks
 cargo bench -p runtime --bench bench_runtime
 ```
 
+Compare HEFT and FIFO workflow scheduling
+```bash
+cargo bench -p scheduler --bench bench_scheduler
+```
+
+The scheduler benchmark measures workflow submission for both algorithms using
+the same generated dependency graphs at several task counts. Criterion's HTML
+report is available under ``target/criterion/report``.
+
 Run a specific benchmark
 ```bash
 cargo bench -p runtime --bench bench_runtime -- vector_add
