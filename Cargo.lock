@@ -2612,9 +2612,11 @@ dependencies = [
  "criterion",
  "pollster",
  "protocol",
+ "scheduler",
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
  "wasm-bindgen-test",
  "wgpu",
 ]

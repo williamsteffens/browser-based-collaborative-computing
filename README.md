@@ -102,6 +102,12 @@ Run a specific benchmark
 cargo bench -p runtime --bench bench_runtime -- vector_add
 ```
 
+The `vector_add_granularity` benchmark keeps the total vector size fixed and
+tests 1–64, 128, 256, and 512 queued work units with 1 or 4 simulated workers.
+It includes work-unit creation, scheduler assignment/completion, worker-thread
+execution, and result aggregation. It is a local model of splitting overhead;
+it does not measure broker HTTP/database work or network transfer time.
+
 After running a benchmark the HTML report can be found under ``/target/criterion/report``.
 
 

@@ -6,6 +6,8 @@ edition = "2024"
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"]}
 wasm-bindgen-test = "0.3"
+scheduler.workspace = true
+uuid.workspace = true
 
 [[bench]]
 name = "bench_runtime"
