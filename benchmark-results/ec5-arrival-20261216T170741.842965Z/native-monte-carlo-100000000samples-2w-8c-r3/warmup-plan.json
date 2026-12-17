@@ -1,0 +1,63 @@
+{
+    "broker": "http://127.0.0.1:42069",
+    "task": {
+        "name": "monte-carlo-100000000samples",
+        "module": "example-jobs/monte-carlo/rust/target/wasm32-wasip2/release/monte-carlo.wasm",
+        "args": [
+            "100000000",
+            "42"
+        ],
+        "stdin": null,
+        "expected_stdout": "example-jobs/monte-carlo/rust/build/expected-100000000.txt",
+        "work_units": 100000000.0,
+        "work_unit": "samples"
+    },
+    "payload": {
+        "module_hash": "670764c41f98742c0f05879ead758b3cf840cf9f1e62e071c7e1cdb2b87f9d55",
+        "args": [
+            "100000000",
+            "42"
+        ],
+        "stdin": null
+    },
+    "experiment": {
+        "repetitions": 3,
+        "warmup_seconds": 10.0,
+        "workers": [
+            2
+        ],
+        "concurrent_clients": [
+            8
+        ],
+        "load_model": "closed_loop",
+        "jobs_per_run": 400,
+        "duration_seconds": null,
+        "job_timeout_seconds": 120.0,
+        "status_poll_interval_ms": 250,
+        "continue_on_job_failure": true,
+        "churn": [
+            {
+                "at_seconds": 40.0,
+                "action": "start",
+                "provider": "provider-3",
+                "for_seconds": null
+            },
+            {
+                "at_seconds": 40.0,
+                "action": "start",
+                "provider": "provider-4",
+                "for_seconds": null
+            }
+        ]
+    },
+    "concurrent_clients": 8,
+    "browser": "native",
+    "jobs_per_run": null,
+    "duration": 10.0,
+    "measurement": {
+        "include_uploads": false,
+        "include_output_download": true
+    },
+    "samples": "C:\\repos\\bbcc-ephemeral\\benchmark-results\\ec5-arrival-20261216T170741.842965Z\\native-monte-carlo-100000000samples-2w-8c-r3\\warmup.jsonl",
+    "stats": "C:\\repos\\bbcc-ephemeral\\benchmark-results\\ec5-arrival-20261216T170741.842965Z\\native-monte-carlo-100000000samples-2w-8c-r3\\warmup-locust.json"
+}

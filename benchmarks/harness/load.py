@@ -27,6 +27,9 @@ def run(plan_path):
     users = plan["concurrent_clients"]
     started = time.time()
     begin_phase = time.monotonic()
+    if plan.get("started_marker"):
+        # Churn schedules count from here, the same zero as the samples.
+        Path(plan["started_marker"]).write_text(repr(started))
     deadline = (
         begin_phase + duration if duration is not None else float("inf")
     )

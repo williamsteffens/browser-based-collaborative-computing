@@ -9,6 +9,8 @@ from pydantic import (
     BaseModel, ConfigDict, Field, field_validator, model_validator,
 )
 
+from .churn import schedule, validate
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -160,12 +162,33 @@ class Providers(Settings):
                 browser="chrome" if runtime == "native" else runtime,
             ) for index in range(workers)
         ]
-        return [instance.model_copy(update={
+        return [self.with_resources(instance) for instance in instances]
+
+    def with_resources(self, instance):
+        return instance.model_copy(update={
             "resources": Resources.model_validate({
                 **self.resources.model_dump(),
                 **instance.resources.model_dump(exclude_unset=True),
             }),
-        }) for instance in instances]
+        })
+
+    def can_start(self, name):
+        """Whether a provider of this name can join during a run."""
+        if self.instances:
+            return any(instance.name == name for instance in self.instances)
+        prefix, _, number = name.partition("provider-")
+        return not prefix and number.isdigit() and int(number) > 0
+
+    def named(self, name, runtime):
+        """The provider that joins under this name during a run."""
+        for instance in self.instances:
+            if instance.name == name:
+                return self.with_resources(instance)
+        return self.with_resources(ProviderInstance(
+            name=name,
+            kind="native" if runtime == "native" else "browser",
+            browser="chrome" if runtime == "native" else runtime,
+        ))
 
     @field_validator("kind", mode="before")
     @classmethod
@@ -246,6 +269,23 @@ class Task(Settings):
         return self
 
 
+class ChurnEvent(Settings):
+    # Seconds after the load starts submitting jobs. Warmup is unaffected.
+    at_seconds: float = Field(ge=0)
+    # stop kills a provider without warning, start adds a new provider,
+    # pause freezes a provider that stays connected, resume unfreezes it.
+    action: Literal["stop", "start", "pause", "resume"]
+    provider: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]*$")
+    # pause only: resume automatically after this many seconds.
+    for_seconds: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def pause_only(self):
+        if self.for_seconds is not None and self.action != "pause":
+            raise ValueError("for_seconds applies only to pause")
+        return self
+
+
 class ExperimentSettings(Settings):
     repetitions: int = Field(default=3, gt=0)
     warmup_seconds: float = Field(default=10, ge=0)
@@ -259,6 +299,8 @@ class ExperimentSettings(Settings):
     job_timeout_seconds: float = Field(default=60, gt=0)
     status_poll_interval_ms: int = Field(default=250, gt=0)
     continue_on_job_failure: bool = False
+    # Provider arrivals, departures and inactivity during the measured phase.
+    churn: list[ChurnEvent] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def limits(self):
@@ -378,6 +420,17 @@ class Experiment(Settings):
         names = [task.name for task in self.tasks]
         if len(set(names)) != len(names):
             raise ValueError("task names must be unique")
+        if self.experiment.churn:
+            if self.providers.grid_url:
+                raise ValueError(
+                    "churn requires providers started by the harness"
+                )
+            steps = schedule(self.experiment.churn)
+            for workers in self.experiment.workers:
+                validate(steps, [
+                    provider.name for provider in
+                    self.providers.for_run(workers, "native")
+                ], self.providers.can_start)
         if not self.measurement.include_output_download:
             raise ValueError("WASI validation requires output downloads")
         if not self.broker.managed and (

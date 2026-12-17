@@ -1,6 +1,7 @@
 """Execute each task / provider count / repetition in isolation."""
 
 import argparse
+import csv
 import hashlib
 import itertools
 import json
@@ -14,6 +15,9 @@ from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
+from .churn import (
+    Churn, read_events, schedule, summarize_churn, timeline,
+)
 from .client import get_json, prepare, request
 from .config import ROOT, load_config
 from .metrics import Metrics, consume
@@ -69,6 +73,7 @@ def phase(
     labels,
     clients,
     jobs_per_run=None,
+    churn=None,
 ):
     samples_path = directory / f"{name}.jsonl"
     samples_path.touch()
@@ -90,6 +95,8 @@ def phase(
         "samples": str(samples_path),
         "stats": str(directory / f"{name}-locust.json"),
     }
+    if churn is not None:
+        plan["started_marker"] = str(churn.marker)
     plan_path = directory / f"{name}-plan.json"
     plan_path.write_text(json.dumps(plan, indent=4))
     timeout = config.experiment.job_timeout_seconds
@@ -124,6 +131,8 @@ def phase(
             with samples_path.open() as stream:
                 try:
                     while process.poll() is None:
+                        if churn is not None:
+                            churn.tick()
                         stack.check()
                         consume(stream, lambda sample: (
                             metrics.observe(labels, sample)
@@ -161,8 +170,45 @@ def phase(
                 raise RuntimeError(f"Locust phase failed; see {logs.name}")
         finally:
             Stack.stop_process(process)
+            if churn is not None:
+                churn.close()
+                # Name providers that joined mid-run in the attempt log.
+                try:
+                    stack.save_providers()
+                except (OSError, ValueError) as error:
+                    print(f"Could not refresh providers: {error}",
+                          file=sys.stderr, flush=True)
             stack.save_attempts(name, read_samples(samples_path))
     return read_samples(samples_path)
+
+
+THROUGHPUT_BIN_SECONDS = 5
+
+
+def churn_summary(directory, samples, stats, providers):
+    """EC5 figures, plus a throughput timeline for plotting."""
+    attempts_path = directory / "measured-attempts.jsonl"
+    attempts = (
+        read_samples(attempts_path) if attempts_path.is_file() else []
+    )
+    events = read_events(directory / "measured-churn.jsonl")
+    rows = timeline(samples, stats["started_at"], THROUGHPUT_BIN_SECONDS)
+    with (directory / "measured-throughput.csv").open(
+        "w", newline="",
+    ) as output:
+        writer = csv.DictWriter(output, fieldnames=[
+            "start_seconds", "completed", "jobs_per_second",
+        ])
+        writer.writeheader()
+        writer.writerows(rows)
+    (directory / "measured-churn-events.csv").write_text(
+        "elapsed_seconds,action,provider\n" + "".join(
+            f"{event['time'] - stats['started_at']:.3f},"
+            f"{event['action']},{event['provider']}\n"
+            for event in events if not event["skipped"]
+        )
+    )
+    return summarize_churn(samples, events, attempts, providers)
 
 
 dependencies = {
@@ -296,6 +342,12 @@ def execute(config):
                         )
                     
                     # Measured phase
+                    churn = None
+                    if config.experiment.churn:
+                        churn = Churn(
+                            stack, schedule(config.experiment.churn),
+                            run_directory / "measured-churn.jsonl",
+                        )
                     traffic_before = read_traffic(config.broker.url)
                     stack.start_traces()
                     try:
@@ -304,6 +356,7 @@ def execute(config):
                             config.experiment.duration_seconds,
                             stack, metrics, labels, clients,
                             config.experiment.jobs_per_run,
+                            **({"churn": churn} if churn else {}),
                         )
                     finally:
                         stack.stop_traces()
@@ -326,7 +379,11 @@ def execute(config):
                         )),
                         **summarize_traffic(traffic_before, traffic_after),
                     }
-                    
+                    if churn is not None:
+                        summary.update(churn_summary(
+                            run_directory, samples, stats, stack.provider_map,
+                        ))
+
                     write_summary(directory / "summary.csv", summary)
                     (run_directory / "summary.json").write_text(
                         json.dumps(summary, indent=4),

@@ -1,0 +1,2 @@
+{"at_seconds": 40.0, "action": "stop", "provider": "provider-3", "time": 1797439860.1764545, "elapsed_seconds": 40.03108549118042, "duration_seconds": 1.0509251999901608, "skipped": false, "error": null}
+{"at_seconds": 40.0, "action": "stop", "provider": "provider-4", "time": 1797439861.227397, "elapsed_seconds": 41.08202815055847, "duration_seconds": 0.9781333999708295, "skipped": false, "error": null}

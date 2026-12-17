@@ -30,8 +30,10 @@ def prepare_docker(config, directory):
 
     client = docker.from_env(timeout=120)
     try:
+        # npipe:// is Docker Desktop's local daemon on Windows.
         if not client.api.base_url.startswith((
             "http+docker://", "http://localhost:", "http://127.0.0.1:",
+            "npipe://",
         )):
             raise ValueError("only a local Docker daemon is supported")
         info = client.info()
@@ -315,6 +317,8 @@ class DockerStack(Stack):
 
     def check(self):
         for name, container in self.containers.items():
+            if name in self.departed:
+                continue
             container.reload()
             state = container.attrs["State"]
             if not state.get("Running"):
@@ -348,33 +352,93 @@ class DockerStack(Stack):
             for provider in self.config.providers.for_run(
                 self.workers, self.browser,
             ):
-                if provider.kind == "native":
-                    self.launch(
-                        provider.name, "native", provider.resources,
-                        command=["--broker", "http://broker:42069",
-                                 "--transport",
-                                 self.config.providers.transport,
-                                 "--poll-interval-ms",
-                                 str(self.config.providers.poll_interval_ms),
-                                 *(["--module-cache"]
-                                   if self.config.providers.module_cache
-                                   else [])],
-                    )
-                else:
-                    self.start_container_browser(provider)
+                self.launch_provider(provider)
             self.wait(lambda: len([
                 provider for provider in get_json(base, "/providers/status")
                 if provider["status"] == "Online"
             ]) == self.workers)
             self.save_providers()
+            self.prepare_arrivals()
             return self
         except BaseException:
             self.resources.close()
             raise
 
+    def prepare_arrivals(self):
+        """Boot browsers that join mid-run before measuring.
+
+        A Selenium container takes tens of seconds to start, far longer than
+        a person opening the provider page, and starting it inside the phase
+        would also hold up later churn steps. A churn start then only opens
+        the page in the waiting browser.
+        """
+        for name in self.arrivals():
+            provider = self.config.providers.named(name, self.browser)
+            if provider.kind == "native":
+                continue
+            self.standby[name] = self.prepare_container_browser(provider)
+            # Not a provider until its page opens.
+            self.resource_monitor.workers.pop(name, None)
+
+    def launch_provider(self, provider):
+        if provider.kind == "native":
+            self.launch(
+                provider.name, "native", provider.resources,
+                command=["--broker", "http://broker:42069",
+                         "--transport", self.config.providers.transport,
+                         "--poll-interval-ms",
+                         str(self.config.providers.poll_interval_ms),
+                         *(["--module-cache"]
+                           if self.config.providers.module_cache else [])],
+            )
+        else:
+            self.start_container_browser(provider)
+
+    def apply_churn(self, action, name):
+        """Change one provider container mid-run; see churn.py."""
+        if action == "start":
+            if name in self.standby:
+                self.open_provider_page(name, self.standby.pop(name))
+                self.resource_monitor.add(name, self.containers[name])
+            else:
+                self.launch_provider(
+                    self.config.providers.named(name, self.browser),
+                )
+            return
+        container = self.containers[name]
+        if action == "stop":
+            # Departure without warning: the broker is never told.
+            self.resume_frozen(name)
+            self.departed.add(name)
+            self.resource_monitor.workers.pop(name, None)
+            container.kill()
+        elif action == "pause":
+            container.pause()
+            self.frozen[name] = [container]
+        else:
+            self.resume_frozen(name)
+
+    def resume_frozen(self, name):
+        for container in self.frozen.pop(name, []):
+            try:
+                container.unpause()
+            except Exception as error:
+                print(f"Docker unpause for {name}: {error}",
+                      file=sys.stderr, flush=True)
+
+    def quit_container_browser(self, name, browser):
+        # A browser stopped by churn lost its WebDriver session with it.
+        if name not in self.departed:
+            browser.quit()
+
     def start_container_browser(self, provider):
+        self.open_provider_page(
+            provider.name, self.prepare_container_browser(provider),
+        )
+
+    def prepare_container_browser(self, provider):
+        """Start a browser container and session, without the provider page."""
         from selenium import webdriver
-        from selenium.webdriver.support.ui import WebDriverWait
 
         container = self.launch(
             provider.name, provider.browser, provider.resources,
@@ -384,8 +448,21 @@ class DockerStack(Stack):
                 "SE_NODE_MAX_SESSIONS": "1",
                 "SE_NODE_OVERRIDE_MAX_SESSIONS": "false",
                 "SE_START_VNC": "false", "SE_START_NO_VNC": "false",
+                # The harness sends no WebDriver commands once the provider
+                # page runs, so Selenium's default 300 s idle timeout would
+                # close the browser in the middle of a longer run.
+                "SE_NODE_SESSION_TIMEOUT": "86400",
             },
         )
+        # Docker Desktop can report the published port a moment after start.
+        deadline = time.monotonic() + 30
+        while not (container.attrs["NetworkSettings"]["Ports"] or {}).get(
+            "4444/tcp",
+        ):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{provider.name}: no published port 4444")
+            time.sleep(0.2)
+            container.reload()
         port = container.attrs["NetworkSettings"]["Ports"]["4444/tcp"][0][
             "HostPort"
         ]
@@ -411,18 +488,28 @@ class DockerStack(Stack):
         for argument in self.config.providers.browser_arguments:
             options.add_argument(argument)
         browser = webdriver.Remote(command_executor=endpoint, options=options)
-        self.resources.callback(self.cleanup, provider.name, browser.quit)
+        self.resources.callback(
+            self.cleanup, provider.name,
+            lambda: self.quit_container_browser(provider.name, browser),
+        )
         self.browsers.append(browser)
         browser.set_page_load_timeout(45)
+        return browser
+
+    def open_provider_page(self, name, browser):
+        from selenium.webdriver.support.ui import WebDriverWait
+
         query = urlencode({
-            "autostart": "1", "name": provider.name,
+            "autostart": "1", "name": name,
             "http": self.config.providers.http_client,
             "cache": int(self.config.providers.module_cache),
             "poll": self.config.providers.poll_interval_ms,
         })
         browser.get(f"http://broker:42069/provider/?{query}")
+        # Mid-run the queue is not empty, so a joining provider may go
+        # straight to work without ever showing "Waiting for work".
         WebDriverWait(browser, 45).until(lambda driver: (
             driver.execute_script(
                 "return document.querySelector('#status')?.textContent"
-            ) == "Waiting for work"
+            ) in ("Waiting for work", "Executing", "Submitting result")
         ))

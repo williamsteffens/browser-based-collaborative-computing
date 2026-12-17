@@ -11,6 +11,7 @@ from urllib.parse import urlencode, urlsplit
 
 import psutil
 
+from .churn import schedule
 from .client import get_json, request
 from .config import ROOT
 from .resources import ResourceMonitor
@@ -28,6 +29,14 @@ class Stack:
         self.traces = []
         self.resource_monitor = ResourceMonitor()
         self.provider_map = {}
+        # Churn: providers by name, those stopped on purpose, and frozen ones.
+        self.process_names = {}
+        self.native = {}
+        self.browser_by_name = {}
+        self.departed = set()
+        self.frozen = {}
+        # Browsers launched before measuring that join when churn starts them.
+        self.standby = {}
 
     def process(self, command, name):
         log = self.resources.enter_context(
@@ -39,6 +48,7 @@ class Stack:
             env={**os.environ, "HOSTNAME": name},
         )
         self.processes.append(process)
+        self.process_names[process.pid] = name
         self.resources.callback(self.stop_process, process)
         return process
 
@@ -54,6 +64,8 @@ class Stack:
 
     def check(self):
         for process in self.processes:
+            if self.process_names.get(process.pid) in self.departed:
+                continue
             if process.poll() is not None:
                 raise RuntimeError(f"process exited: {process.args}")
 
@@ -97,18 +109,7 @@ class Stack:
                 )
             if self.browser == "native":
                 for index in range(self.workers):
-                    process = self.process([
-                        str(ROOT / config.providers.binary),
-                        "--broker", base,
-                        "--transport", config.providers.transport,
-                        "--poll-interval-ms",
-                        str(config.providers.poll_interval_ms),
-                        *(["--module-cache"]
-                          if config.providers.module_cache else []),
-                    ], f"provider-{index + 1}")
-                    self.resource_monitor.add(
-                        f"provider-{index + 1}", [psutil.Process(process.pid)],
-                    )
+                    self.start_native(f"provider-{index + 1}")
             else:
                 self.start_browser()
             self.wait(lambda: len([
@@ -116,14 +117,54 @@ class Stack:
                 if provider["status"] == "Online"
             ]) == self.workers)
             self.save_providers()
+            self.prepare_arrivals()
             return self
         except BaseException:
             self.resources.close()
             raise
 
+    def arrivals(self):
+        """Providers that a churn schedule starts during the run."""
+        return [
+            step["provider"] for step in schedule(self.config.experiment.churn)
+            if step["action"] == "start"
+        ]
+
+    def prepare_arrivals(self):
+        """Launch browsers that join mid-run before measuring.
+
+        A churn start then only opens the provider page, like a person
+        visiting it, and the browser's own startup stays out of the phase.
+        """
+        if self.browser == "native":
+            return
+        for name in self.arrivals():
+            self.standby[name] = self.prepare_browser(name)
+            # Not a provider until its page opens.
+            self.resource_monitor.workers.pop(name, None)
+
+    def start_native(self, name):
+        config = self.config
+        process = self.process([
+            str(ROOT / config.providers.binary),
+            "--broker", config.broker.url,
+            "--transport", config.providers.transport,
+            "--poll-interval-ms", str(config.providers.poll_interval_ms),
+            *(["--module-cache"] if config.providers.module_cache else []),
+        ], name)
+        self.native[name] = process
+        self.resource_monitor.add(name, [psutil.Process(process.pid)])
+
     def start_browser(self):
+        for index in range(self.workers):
+            self.start_browser_provider(f"provider-{index + 1}")
+
+    def start_browser_provider(self, name):
+        self.open_provider_page(name, self.prepare_browser(name))
+
+    def prepare_browser(self, name):
+        """Start a local browser session, without the provider page."""
         from selenium import webdriver
-        from selenium.webdriver.support.ui import WebDriverWait
 
         settings = self.config.providers
         browser_name = self.browser
@@ -132,57 +173,123 @@ class Stack:
             "firefox": (webdriver.FirefoxOptions, webdriver.Firefox),
             "edge": (webdriver.EdgeOptions, webdriver.Edge),
         }[browser_name]
-        for index in range(self.workers):
-            options = options_class()
-            if settings.headless:
-                options.add_argument(
-                    "-headless" if browser_name == "firefox" else "--headless"
-                )
-            if settings.browser_binary:
-                options.binary_location = settings.browser_binary
-            for argument in settings.browser_arguments:
-                options.add_argument(argument)
-            if settings.grid_url:
-                browser = webdriver.Remote(
-                    command_executor=settings.grid_url, options=options,
-                )
+        options = options_class()
+        if settings.headless:
+            options.add_argument(
+                "-headless" if browser_name == "firefox" else "--headless"
+            )
+        if settings.browser_binary:
+            options.binary_location = settings.browser_binary
+        for argument in settings.browser_arguments:
+            options.add_argument(argument)
+        if settings.grid_url:
+            browser = webdriver.Remote(
+                command_executor=settings.grid_url, options=options,
+            )
+        else:
+            browser = driver_class(options=options)
+        self.resources.callback(self.quit_browser, name, browser)
+        self.browsers.append(browser)
+        self.browser_by_name[name] = browser
+        if settings.grid_url:
+            self.resource_monitor.add(
+                name, [], "remote Grid resource monitoring unavailable",
+            )
+        else:
+            driver = psutil.Process(browser.service.process.pid)
+            roots = driver.children()
+            if not roots:
+                raise RuntimeError("cannot identify browser processes")
+            self.resource_monitor.add(name, roots)
+        browser.set_page_load_timeout(45)
+        return browser
+
+    def open_provider_page(self, name, browser):
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        query = urlencode({
+            "autostart": "1", "name": name,
+            "http": self.config.providers.http_client,
+            "cache": int(self.config.providers.module_cache),
+            "poll": self.config.providers.poll_interval_ms,
+        })
+        base = self.config.providers.broker_url or self.config.broker.url
+        browser.get(f"{base}/provider/?{query}")
+        # Mid-run the queue is not empty, so a joining provider may go
+        # straight to work without ever showing "Waiting for work".
+        WebDriverWait(browser, 45).until(lambda driver: (
+            driver.execute_script(
+                "return document.querySelector('#status')?.textContent"
+            ) in ("Waiting for work", "Executing", "Submitting result")
+        ))
+
+    def quit_browser(self, name, browser):
+        # A browser stopped by churn has already quit.
+        if name in self.departed:
+            return
+        browser.quit()
+
+    def provider_processes(self, name):
+        """Every OS process of a local provider, for freezing it."""
+        if name in self.native:
+            roots = [psutil.Process(self.native[name].pid)]
+        else:
+            browser = self.browser_by_name[name]
+            roots = psutil.Process(browser.service.process.pid).children()
+        processes = {}
+        for root in roots:
+            for process in [root, *root.children(recursive=True)]:
+                processes[process.pid] = process
+        return list(processes.values())
+
+    def apply_churn(self, action, name):
+        """Change one provider mid-run; see churn.py for the schedule."""
+        if action == "start":
+            if self.browser == "native":
+                self.start_native(name)
+            elif name in self.standby:
+                browser = self.standby.pop(name)
+                self.open_provider_page(name, browser)
+                if not self.config.providers.grid_url:
+                    self.resource_monitor.add(name, psutil.Process(
+                        browser.service.process.pid,
+                    ).children())
             else:
-                browser = driver_class(options=options)
-            self.resources.callback(browser.quit)
-            self.browsers.append(browser)
-            name = f"provider-{index + 1}"
-            if settings.grid_url:
-                self.resource_monitor.add(
-                    name, [], "remote Grid resource monitoring unavailable",
-                )
+                self.start_browser_provider(name)
+        elif action == "stop":
+            # Departure without warning: the broker is never told.
+            self.resume_frozen(name)
+            self.departed.add(name)
+            self.resource_monitor.workers.pop(name, None)
+            if name in self.native:
+                process = self.native[name]
+                process.kill()
+                process.wait(timeout=5)
             else:
-                driver = psutil.Process(browser.service.process.pid)
-                roots = driver.children()
-                if not roots:
-                    raise RuntimeError("cannot identify browser processes")
-                self.resource_monitor.add(name, roots)
-            query = urlencode({
-                "autostart": "1", "name": name,
-                "http": self.config.providers.http_client,
-                "cache": int(self.config.providers.module_cache),
-                "poll": self.config.providers.poll_interval_ms,
-            })
-            base = settings.broker_url or self.config.broker.url
-            browser.set_page_load_timeout(45)
-            browser.get(f"{base}/provider/?{query}")
-            WebDriverWait(browser, 45).until(lambda driver: (
-                driver.execute_script(
-                    "return document.querySelector('#status')?.textContent"
-                ) == "Waiting for work"
-            ))
+                self.browser_by_name[name].quit()
+        elif action == "pause":
+            processes = self.provider_processes(name)
+            for process in processes:
+                process.suspend()
+            self.frozen[name] = processes
+        else:
+            self.resume_frozen(name)
+
+    def resume_frozen(self, name):
+        for process in self.frozen.pop(name, []):
+            try:
+                process.resume()
+            except psutil.NoSuchProcess:
+                pass
 
     def save_providers(self):
-        self.provider_map = {
+        # Merge, so providers that left during churn keep their names.
+        self.provider_map.update({
             provider["worker_id"]: provider["hostname"]
             for provider in get_json(
                 self.config.broker.url, "/providers/status",
             )
-        }
+        })
         (self.directory / "providers.json").write_text(json.dumps(
             self.provider_map, indent=4,
         ))
@@ -232,5 +339,8 @@ class Stack:
 
     def __exit__(self, *error):
         # Phases drain before normal teardown. Failures still close all owned
-        # resources; an external broker is never terminated.
+        # resources; an external broker is never terminated. Frozen
+        # providers are thawed first so they can shut down.
+        for name in list(self.frozen):
+            self.resume_frozen(name)
         self.resources.close()

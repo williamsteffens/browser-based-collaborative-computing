@@ -182,6 +182,49 @@ Broker egress covers provider and client downloads, provider egress covers
 uploads. Each run directory gets `<container>-netem.txt` with the applied
 qdisc.
 
+### Churn: providers that leave, join or freeze
+
+`experiment.churn` changes the provider pool at fixed times during the
+measured phase, for experiments on ephemeral participation (EC5). Times are
+seconds after the load process starts submitting jobs, the same zero as
+`measured-throughput.csv`; warmup is never affected.
+
+```yaml
+experiment:
+    churn:
+        - {at_seconds: 40, action: stop, provider: provider-3}
+        - {at_seconds: 40, action: start, provider: provider-5}
+        - {at_seconds: 40, action: pause, provider: provider-4, for_seconds: 45}
+```
+
+- `stop` kills the provider without telling the broker, like a closed tab or
+  a crash. Its current work unit is only reassigned when its lease expires.
+- `start` adds a new provider under a name that has not run before. Without
+  `providers.instances` the name must be `provider-N`; with instances it must
+  be one of them, so it gets that instance's resources. Browser providers
+  that join are launched before measuring, idle, so the step only opens
+  the provider page, as a person visiting it would.
+- `pause` freezes the provider while its connection stays open (`docker
+  pause` on Docker, a suspended process tree locally); `resume` unfreezes it.
+  `for_seconds` adds the resume automatically.
+
+Validation rejects actions on providers in the wrong state for any
+configured worker count. Each run then writes:
+
+- `measured-churn.jsonl`: every step with its wall-clock time, or
+  `skipped: true` if the jobs finished first.
+- `measured-churn-events.csv` and `measured-throughput.csv`: event times and
+  validated completions per 5 s, both relative to the start of the load,
+  ready for plotting.
+- Summary fields `valid_completion_rate`, `interrupted_jobs` (jobs whose
+  attempt was lost on a stopped or paused provider and that ran again),
+  `extra_attempts`, and `recovery_median_seconds` / `recovery_max_seconds`
+  (from the event until the client validated the interrupted job's result,
+  both on the harness clock).
+
+The `ec5_*.yml` configs run the four EC5 scenarios: a stable pool,
+departures, arrivals and a freeze longer than the 30 s lease.
+
 ### Native providers
 
 To launch native provider processes from the config, use:
